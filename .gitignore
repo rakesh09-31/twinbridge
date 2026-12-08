@@ -30,3 +30,5 @@ frontend/dist-ssr/
 .DS_Store
 Thumbs.db
 *.log
+# Supabase temporary files
+supabase/.temp/
