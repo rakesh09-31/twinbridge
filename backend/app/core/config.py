@@ -1,0 +1,159 @@
+from functools import lru_cache
+import json
+from typing import List
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from environment variables."""
+
+    app_name: str = "TwinBridge AI Backend"
+    app_version: str = "0.1.0"
+    environment: str = "development"
+    api_host: str = "0.0.0.0"
+    api_port: int = 8000
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    supabase_url: str = ""
+    supabase_publishable_key: str = ""
+    supabase_secret_key: str = ""
+    supabase_service_role_key: str = ""
+
+    # Phase 5: WhatsApp Business Cloud API (Meta)
+    whatsapp_access_token: str = ""
+    whatsapp_phone_number_id: str = ""
+    whatsapp_business_account_id: str = ""
+    whatsapp_webhook_verify_token: str = ""
+    whatsapp_app_secret: str = ""
+
+    # Phase 5: Email (Resend)
+    resend_api_key: str = ""
+    email_from_address: str = ""
+    resend_webhook_secret: str = ""
+
+    # Phase 5 & 6: Ollama & Optional Audio Transcription
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "qwen3:4b"
+    ollama_timeout: float = 90.0
+    ai_temperature: float = 0.4
+    allow_localhost_ollama: bool = False
+    transcription_api_url: str = ""
+    transcription_api_key: str = ""
+
+    # Phase 10: Intelligent Solution Discovery Engine (Web Search Adapter)
+    search_provider: str = ""
+    tavily_api_key: str = ""
+    brave_search_api_key: str = ""
+    search_timeout: float = 15.0
+    search_max_results: int = 8
+
+    # Phase 11: Reports & Notification Engine
+    report_storage_bucket: str = "project-reports"
+    notification_max_retries: int = 2
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    @property
+    def effective_secret_key(self) -> str:
+        """Return whichever server-side Supabase secret/service_role key is configured."""
+        return self.supabase_secret_key.strip() or self.supabase_service_role_key.strip()
+
+    @property
+    def cors_origins_list(self) -> List[str]:
+        """Return CORS origins from either a JSON list or comma-separated string."""
+        raw = self.cors_origins.strip()
+        if not raw:
+            return []
+        if raw.startswith("["):
+            parsed = json.loads(raw)
+            if isinstance(parsed, list):
+                return [str(origin).strip() for origin in parsed if str(origin).strip()]
+        return [origin.strip() for origin in raw.split(",") if origin.strip()]
+
+    @property
+    def is_supabase_configured(self) -> bool:
+        """Return True when Supabase URL and publishable key are configured."""
+        return bool(self.supabase_url.strip() and self.supabase_publishable_key.strip())
+
+    @property
+    def is_username_login_configured(self) -> bool:
+        """Return True when server-side secret key is configured for username resolution."""
+        return bool(self.is_supabase_configured and self.effective_secret_key)
+
+    @property
+    def is_whatsapp_configured(self) -> bool:
+        """Return True when Meta WhatsApp Business Cloud API credentials are configured."""
+        return bool(self.whatsapp_access_token.strip() and self.whatsapp_phone_number_id.strip())
+
+    @property
+    def is_email_configured(self) -> bool:
+        """Return True when Resend API key and verified sender address are configured."""
+        return bool(self.resend_api_key.strip() and self.email_from_address.strip())
+
+    @property
+    def is_transcription_configured(self) -> bool:
+        """Return True when an external audio transcription endpoint is configured."""
+        return bool(self.transcription_api_url.strip())
+
+    @property
+    def effective_search_provider(self) -> str:
+        """Return the configured active search provider ('tavily', 'brave', or 'unconfigured')."""
+        explicit = self.search_provider.strip().lower()
+        if explicit == "tavily" and self.tavily_api_key.strip():
+            return "tavily"
+        if explicit == "brave" and self.brave_search_api_key.strip():
+            return "brave"
+        if not explicit:
+            if self.tavily_api_key.strip():
+                return "tavily"
+            if self.brave_search_api_key.strip():
+                return "brave"
+        return "unconfigured"
+
+    @property
+    def is_web_search_configured(self) -> bool:
+        """Return True when a live web search provider key is configured."""
+        return self.effective_search_provider != "unconfigured"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return a cached Settings instance."""
+    return Settings()
+
+
+def validate_runtime_settings(settings: Settings) -> list[str]:
+    """Validate environment configuration without ever exposing secret values."""
+    errors: list[str] = []
+    env = settings.environment.strip().lower()
+    allowed_envs = {"development", "dev", "local", "staging", "production"}
+    if env not in allowed_envs:
+        errors.append(f"Unsupported ENVIRONMENT '{settings.environment}'. Expected one of {sorted(allowed_envs)}.")
+        return errors
+
+    if env == "production":
+        if not settings.supabase_url.strip().startswith("https://"):
+            errors.append("Production requires SUPABASE_URL starting with https://.")
+        if not settings.supabase_publishable_key.strip():
+            errors.append("Production requires SUPABASE_PUBLISHABLE_KEY.")
+        if not settings.effective_secret_key:
+            errors.append("Production requires SUPABASE_SECRET_KEY (server-side only).")
+
+        origins = settings.cors_origins_list
+        if not origins or any(o == "*" or "localhost" in o or "127.0.0.1" in o for o in origins):
+            errors.append("Production CORS_ORIGINS must list explicit trusted non-localhost origins (no '*').")
+
+        ollama_url = settings.ollama_base_url.strip().lower()
+        if not ollama_url:
+            errors.append("Production requires OLLAMA_BASE_URL.")
+        elif ("localhost" in ollama_url or "127.0.0.1" in ollama_url) and not settings.allow_localhost_ollama:
+            errors.append(
+                "Production rejects localhost OLLAMA_BASE_URL unless ALLOW_LOCALHOST_OLLAMA=true is explicitly set."
+            )
+
+    return errors

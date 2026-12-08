@@ -1,0 +1,180 @@
+import { useState, type FormEvent } from 'react';
+import { CheckCircle2, Eye, EyeOff, Loader2, Lock, LogIn, User } from 'lucide-react';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { getDashboardPathForRole, useAuth } from '../contexts/AuthContext';
+
+interface LoginRouteState {
+  registrationSuccess?: string;
+  registeredUsername?: string;
+  sessionExpired?: boolean;
+}
+
+export function LoginPage() {
+  const { user, role, loading: authLoading, isConfigured, capabilities, signIn } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const routeState = (location.state as LoginRouteState | null) ?? null;
+
+  const [searchParams] = useSearchParams();
+  const queryUsername = searchParams.get('username') ?? '';
+  const [identifier, setIdentifier] = useState(routeState?.registeredUsername ?? queryUsername);
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (authLoading) {
+    return (
+      <main className="flex min-h-[70vh] items-center justify-center px-4">
+        <Loader2 className="h-6 w-6 animate-spin text-[#B85CFF]" />
+      </main>
+    );
+  }
+
+  if (user && role) {
+    return <Navigate to={getDashboardPathForRole(role)} replace />;
+  }
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError(null);
+
+    if (!identifier.trim() || !password) {
+      setError('Please enter your username or email address and your password.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const signedInRole = await signIn({ identifier, password });
+      navigate(getDashboardPathForRole(signedInRole), { replace: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Invalid username/email or password.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <main className="mx-auto flex max-w-md flex-col gap-5 px-4 py-12 sm:px-6">
+      <section className="rounded-3xl border border-slate-200 bg-white p-8 shadow-sm dark:border-[#242424] dark:bg-[#101010]">
+        <div className="space-y-1.5 text-center">
+          <span className="inline-block rounded-full bg-violet-100 px-3 py-1 text-xs font-semibold text-violet-700 dark:bg-violet-950/80 dark:text-violet-300">
+            TwinBridge AI Login
+          </span>
+          <h1 className="text-2xl font-bold text-[#0B1F3A] dark:text-white">Welcome back</h1>
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            Sign in with your username or email address.
+          </p>
+        </div>
+
+        <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 space-y-4" noValidate>
+          {routeState?.sessionExpired && !error && (
+            <div
+              role="alert"
+              className="rounded-xl border border-amber-500/40 bg-amber-950/30 px-4 py-3 text-xs font-medium text-amber-200"
+            >
+              Your session has expired. Please sign in again.
+            </div>
+          )}
+
+          {routeState?.registrationSuccess && !error && (
+            <div
+              role="status"
+              className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200"
+            >
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{routeState.registrationSuccess}</span>
+            </div>
+          )}
+
+          {error && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200"
+            >
+              {error}
+            </div>
+          )}
+
+          {capabilities && !capabilities.username_login_configured && (
+            <div className="rounded-xl border border-sky-200 bg-sky-50/80 px-3.5 py-2.5 text-[11px] text-[#0F294A] dark:border-slate-700 dark:bg-slate-900/60 dark:text-sky-200">
+              Email login is active. Username-to-email resolution requires{' '}
+              <code className="font-mono">SUPABASE_SECRET_KEY</code> in <code className="font-mono">backend/.env</code>.
+            </div>
+          )}
+
+          <div>
+            <label htmlFor="login-identifier" className="block text-xs font-semibold text-[#0B1F3A] dark:text-slate-200">
+              Username or Email
+            </label>
+            <div className="relative mt-1.5">
+              <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                id="login-identifier"
+                type="text"
+                autoComplete="username"
+                required
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                placeholder="rakesh_4821 or you@example.com"
+                className="w-full rounded-xl border border-sky-200 bg-sky-50/30 py-2.5 pl-10 pr-3.5 text-sm text-[#0B1F3A] outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-900/60 dark:text-white"
+              />
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between">
+              <label htmlFor="login-password" className="block text-xs font-semibold text-[#0B1F3A] dark:text-slate-200">
+                Password
+              </label>
+              <Link
+                to="/forgot-password"
+                className="text-xs font-medium text-blue-700 hover:underline dark:text-sky-300"
+              >
+                Forgot password?
+              </Link>
+            </div>
+            <div className="relative mt-1.5">
+              <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                id="login-password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter your password"
+                className="w-full rounded-xl border border-sky-200 bg-sky-50/30 py-2.5 pl-10 pr-10 text-sm text-[#0B1F3A] outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-900/60 dark:text-white"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={submitting || !isConfigured}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0F294A] via-blue-600 to-violet-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />}
+            {submitting ? 'Signing in...' : 'Login'}
+          </button>
+        </form>
+
+        <p className="mt-6 text-center text-xs text-slate-600 dark:text-slate-400">
+          New to TwinBridge AI?{' '}
+          <Link to="/register" className="font-semibold text-violet-700 hover:underline dark:text-violet-300">
+            Create an account
+          </Link>
+        </p>
+      </section>
+    </main>
+  );
+}

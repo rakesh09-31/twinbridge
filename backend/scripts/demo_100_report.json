@@ -1,0 +1,98 @@
+{
+  "environment": "development",
+  "rakesh_account": {
+    "id": "fbb1d071-70f2-4737-8dc0-ddb69669b450",
+    "username": "rakesh_0931",
+    "full_name": "palabindela Rakesh"
+  },
+  "reused_freelancers": 40,
+  "created_freelancers": 10,
+  "total_freelancers": 50,
+  "reused_clients": 50,
+  "created_clients": 0,
+  "total_clients": 50,
+  "rakesh_projects": [
+    {
+      "project_id": "8ac5cc6d-7b88-4365-a488-2e7781b69c8d",
+      "title": "E-commerce Website",
+      "status": "active",
+      "freelancer_username": "rahul_fullstack",
+      "freelancer_name": "Rahul Das",
+      "created_now": false,
+      "conversation_id": "db8fe485-3985-41c4-a146-2eeaadd443dc"
+    },
+    {
+      "project_id": "03779621-c9a4-4c62-b43a-a088fa5830c5",
+      "title": "AI Customer Support Assistant",
+      "status": "active",
+      "freelancer_username": "demo_aiml_12",
+      "freelancer_name": "Priya Sharma",
+      "created_now": false,
+      "conversation_id": "a15de628-eb11-4408-8852-c6bb029d1801"
+    },
+    {
+      "project_id": "7e001b8f-079d-4b54-9bf1-ac7145255867",
+      "title": "Business Portfolio Website",
+      "status": "clarifying",
+      "freelancer_username": "demo_frontend_08",
+      "freelancer_name": "Pranav Sharma",
+      "created_now": false,
+      "conversation_id": "8f77a5a7-486c-4180-bc7f-3035e4cfdd89"
+    },
+    {
+      "project_id": "eacf2684-148d-4719-818e-67078731c238",
+      "title": "Mobile Application UI Design",
+      "status": "in_review",
+      "freelancer_username": "kiran_design",
+      "freelancer_name": "Kiran Singh",
+      "created_now": false,
+      "conversation_id": "a15aff32-535e-4eae-b9e6-eadd0f165b00"
+    },
+    {
+      "project_id": "ba22f3fe-5294-40a6-afa4-8c984727fecb",
+      "title": "Social Media Marketing Campaign",
+      "status": "draft",
+      "freelancer_username": "demo_digital_30",
+      "freelancer_name": "Tarun Rao",
+      "created_now": false,
+      "conversation_id": "bc52b2af-6eec-4232-be0b-a3f740469c8f"
+    },
+    {
+      "project_id": "cd23cda2-3d1b-4ea1-9ac9-9aacdfa027bc",
+      "title": "Video Editing and Branding",
+      "status": "active",
+      "freelancer_username": "demo_video_25",
+      "freelancer_name": "Siddharth Iyer",
+      "created_now": false,
+      "conversation_id": "215bb216-ca79-4abd-bd36-f5d76ef077e3"
+    },
+    {
+      "project_id": "00535821-ea8f-4869-a460-b760b12175b1",
+      "title": "Python Data Analytics Dashboard",
+      "status": "completed",
+      "freelancer_username": "priya_python",
+      "freelancer_name": "Priya Mehta",
+      "created_now": false,
+      "conversation_id": "e19e4e61-027a-463d-a943-039de5678f61"
+    },
+    {
+      "project_id": "c9a12c59-4506-45cc-a20f-3defd8c27952",
+      "title": "Brand Identity and Logo Design",
+      "status": "clarifying",
+      "freelancer_username": "demo_graphic_20",
+      "freelancer_name": "Diya Sharma",
+      "created_now": false,
+      "conversation_id": "4aaf3af2-6354-4ded-a26b-33b1503a66d8"
+    },
+    {
+      "project_id": "80d6d9cd-77fb-464d-afed-7cc94c2b0a5d",
+      "title": "Customer Insights Data Pipeline",
+      "status": "active",
+      "freelancer_username": "demo_data_28",
+      "freelancer_name": "Shreya Sharma",
+      "created_now": false,
+      "conversation_id": "431bdacc-a2c4-4b56-a786-c9b7a6b83c63"
+    }
+  ],
+  "new_messages_created": 0
+}

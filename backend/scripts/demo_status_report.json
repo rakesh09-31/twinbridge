@@ -1,0 +1,160 @@
+{
+  "environment": "development",
+  "accounts": [
+    {
+      "username": "rohan_client",
+      "email": "rohan.client.demo@twinbridge.test",
+      "role": "client",
+      "user_id": "3afe0427-8c50-44fc-96fd-d32ba9807f31",
+      "status": "existing_verified"
+    },
+    {
+      "username": "ananya_client",
+      "email": "ananya.client.demo@twinbridge.test",
+      "role": "client",
+      "user_id": "c6ba9c6c-2ddf-48a8-9d72-2849b888b231",
+      "status": "existing_verified"
+    },
+    {
+      "username": "vikram_client",
+      "email": "vikram.client.demo@twinbridge.test",
+      "role": "client",
+      "user_id": "988db419-4873-465b-b068-78d5e6495018",
+      "status": "existing_verified"
+    },
+    {
+      "username": "arjun_dev",
+      "email": "arjun.freelancer.demo@twinbridge.test",
+      "role": "freelancer",
+      "user_id": "36ca06c6-fa5f-4b9f-aa70-b4bb969e34e7",
+      "status": "existing_verified"
+    },
+    {
+      "username": "priya_python",
+      "email": "priya.freelancer.demo@twinbridge.test",
+      "role": "freelancer",
+      "user_id": "2d75a6e7-b8a1-40c1-b8b5-c7eabb59c986",
+      "status": "existing_verified"
+    },
+    {
+      "username": "kiran_design",
+      "email": "kiran.freelancer.demo@twinbridge.test",
+      "role": "freelancer",
+      "user_id": "cd5456a9-c6b4-4cdd-b1ae-079cd17be805",
+      "status": "existing_verified"
+    },
+    {
+      "username": "rahul_fullstack",
+      "email": "rahul.freelancer.demo@twinbridge.test",
+      "role": "freelancer",
+      "user_id": "1b8ee429-b4be-4f90-9aea-1b7ba37d24dd",
+      "status": "existing_verified"
+    }
+  ],
+  "projects": [
+    {
+      "project_id": "8d7305af-3d5c-4f38-9bfa-2455e450ee0e",
+      "title": "E-commerce Website",
+      "client": "rohan_client",
+      "status": "existing",
+      "invitations": [
+        {
+          "freelancer": "arjun_dev",
+          "invite": "status_400",
+          "accept": "accepted"
+        },
+        {
+          "freelancer": "kiran_design",
+          "invite": "status_400",
+          "accept": "accepted"
+        },
+        {
+          "freelancer": "rahul_fullstack",
+          "invite": "invited",
+          "accept": "accepted"
+        }
+      ]
+    },
+    {
+      "project_id": "35030107-b70d-4293-91c7-9ae3293849be",
+      "title": "Business Portfolio Website",
+      "client": "ananya_client",
+      "status": "existing",
+      "invitations": [
+        {
+          "freelancer": "kiran_design",
+          "invite": "status_400",
+          "accept": "accepted"
+        },
+        {
+          "freelancer": "rahul_fullstack",
+          "invite": "status_400",
+          "accept": "accepted"
+        }
+      ]
+    },
+    {
+      "project_id": "8ee56332-2ebb-4bda-807b-316901731168",
+      "title": "AI-Powered Application",
+      "client": "vikram_client",
+      "status": "existing",
+      "invitations": [
+        {
+          "freelancer": "priya_python",
+          "invite": "status_400",
+          "accept": "accepted"
+        },
+        {
+          "freelancer": "rahul_fullstack",
+          "invite": "status_400",
+          "accept": "accepted"
+        }
+      ]
+    }
+  ],
+  "chat_tests": [
+    {
+      "project": "E-commerce Website",
+      "conversation_id": "0a299dff-a039-4912-b57b-736c9041c690",
+      "messages_sent": 4,
+      "history_status": 200
+    },
+    {
+      "project": "Business Portfolio Website",
+      "conversation_id": "95a20e50-0f4b-4a04-9a28-0896a0fad280",
+      "messages_sent": 2,
+      "history_status": 200
+    },
+    {
+      "project": "AI-Powered Application",
+      "conversation_id": "80daca98-ed77-4365-8907-256a553d3c9c",
+      "messages_sent": 2,
+      "history_status": 200
+    }
+  ],
+  "ai_tests": [
+    {
+      "client_ai_overview": 404,
+      "freelancer_ai_health": 200,
+      "dual_agent_overview": 200
+    }
+  ],
+  "isolation_tests": [
+    {
+      "check": "rohan_access_ananya_project",
+      "status_code": 404,
+      "isolated": true
+    },
+    {
+      "check": "ananya_access_vikram_conversations",
+      "status_code": 200,
+      "rows_returned": 0,
+      "isolated": true
+    },
+    {
+      "check": "rahul_access_rohan_project_without_membership",
+      "status_code": 200,
+      "isolated": false
+    }
+  ]
+}
