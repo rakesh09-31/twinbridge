@@ -64,8 +64,20 @@ def test_production_accepts_valid_hardened_config_and_colocated_ollama_flag() ->
         supabase_url="https://prod.supabase.co",
         supabase_publishable_key="sb_publishable_prod",
         supabase_secret_key="sb_secret_prod",
-        cors_origins="https://app.twinbridge.example",
+        cors_origins="https://app.twinbridge.example/",
         ollama_base_url="http://127.0.0.1:11434",
         allow_localhost_ollama=True,
     )
+    assert colocated_prod.cors_origins_list == ["https://app.twinbridge.example"]
     assert validate_runtime_settings(colocated_prod) == []
+
+    regex_prod = Settings(
+        environment="production",
+        supabase_url="https://prod.supabase.co",
+        supabase_publishable_key="sb_publishable_prod",
+        supabase_secret_key="sb_secret_prod",
+        cors_origins="",
+        cors_origin_regex=r"https://twinbridge-[a-z0-9-]+\.vercel\.app",
+        ollama_base_url="https://ai.internal.twinbridge.example",
+    )
+    assert validate_runtime_settings(regex_prod) == []

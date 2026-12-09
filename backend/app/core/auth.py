@@ -302,16 +302,36 @@ async def register_user_with_supabase(
     _ = redirect_to
 
     async def _perform_signup(client: httpx.AsyncClient) -> RegisterResponse:
-        # Check lowercase username uniqueness server-side before calling Supabase Auth Admin
+        # Check duplicate username, email, or mobile_number cleanly before calling Supabase Auth Admin
         try:
             existing_resp = await client.get(
                 f"{base_url}/rest/v1/profiles",
-                params={"username": f"eq.{payload.username}", "select": "id", "limit": "1"},
+                params={
+                    "or": f"(username.eq.{payload.username},email.eq.{payload.email},mobile_number.eq.{payload.mobile_number})",
+                    "select": "id,username,email,mobile_number",
+                    "limit": "5",
+                },
                 headers=service_headers,
             )
             if existing_resp.status_code == 200:
                 rows = existing_resp.json()
                 if isinstance(rows, list) and rows:
+                    for row in rows:
+                        if str(row.get("username") or "").strip().lower() == payload.username:
+                            raise HTTPException(
+                                status_code=status.HTTP_409_CONFLICT,
+                                detail="Username already exists. Please choose another username.",
+                            )
+                        if str(row.get("email") or "").strip().lower() == payload.email:
+                            raise HTTPException(
+                                status_code=status.HTTP_409_CONFLICT,
+                                detail="An account with this email already exists.",
+                            )
+                        if str(row.get("mobile_number") or "").strip() == payload.mobile_number:
+                            raise HTTPException(
+                                status_code=status.HTTP_409_CONFLICT,
+                                detail="An account with this mobile number already exists.",
+                            )
                     raise HTTPException(
                         status_code=status.HTTP_409_CONFLICT,
                         detail="Username already exists. Please choose another username.",

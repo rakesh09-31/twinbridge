@@ -450,18 +450,28 @@ class FreelancerAiService:
             discovery_state={**disc_state, "status": effective_status},
             owner_role="freelancer",
         )
+        asked_qs = [str(q) for q in (disc_state.get("asked_questions") or [])[-8:]]
+        last_q_cat = disc_state.get("last_question_category")
+        last_q_text = disc_state.get("last_question_text")
+        missing_cats = progress["missing_categories"]
+
         if effective_status == "active":
+            top_missing = missing_cats[0] if missing_cats else "working_habits"
             disc_rules = (
-                "FREELANCER PERSONAL DISCOVERY (ACTIVE):\n"
-                f"- Missing categories to learn: {', '.join(progress['missing_categories'][:5]) or 'Ask follow-ups on strengths or working style'}.\n"
-                "- First answer LATEST_MESSAGE completely. Then, if appropriate and not interrupting an urgent task, "
-                "ask ONE helpful discovery question about their working habits, preferred stack, availability, estimates, or strengths "
-                "(set `is_discovery_question=true`, `discovery_question`, `discovery_question_category`)."
+                "FREELANCER PERSONAL DISCOVERY (ACTIVE — NATURAL CONVERSATIONAL ASSISTANT):\n"
+                f"- Top priority unlearned category: '{top_missing}' (others: {', '.join(missing_cats[1:5]) or 'none'}).\n"
+                f"- Previous discovery question asked (if the freelancer is answering it now, extract their answer into '{last_q_cat or 'personal_preference'}'): {last_q_text or 'None'}.\n"
+                f"- Already asked questions (DO NOT repeat these): {'; '.join(asked_qs) or 'None'}.\n"
+                "- First answer LATEST_MESSAGE directly, naturally, and helpfully.\n"
+                "- If the freelancer shared a new preference, stack, design choice, workflow, or habit, briefly note you'll remember it (e.g. 'I'll remember that...') without dumping raw memory IDs or stats.\n"
+                "- Then ask ONE relevant adaptive question about an unlearned area (preferred languages, frameworks, database choices, UI styling, component structure, testing habits, workflows, or project categories) based on their message. Put it in `discovery_question`, set `is_discovery_question=true`, and set `discovery_question_category`."
             )
         else:
             disc_rules = (
                 f"FREELANCER PERSONAL DISCOVERY ({effective_status.upper()}):\n"
-                "- Do NOT ask personal discovery questions. Set `is_discovery_question=false` and `discovery_question=null`."
+                "- Discovery questioning is currently STOPPED or PAUSED.\n"
+                "- Do NOT ask personal discovery questions. Set `is_discovery_question=false` and `discovery_question=null`.\n"
+                "- If LATEST_MESSAGE asked to pause or stop questions, confirm warmly and continue helping normally."
             )
 
         system_prompt = (
@@ -518,6 +528,15 @@ class FreelancerAiService:
             if effective_status != "active":
                 res.data = res.data.model_copy(
                     update={"is_discovery_question": False, "discovery_question": None, "discovery_question_category": None}
+                )
+            elif (
+                res.data.is_discovery_question
+                and res.data.discovery_question
+                and res.data.discovery_question.strip().lower() not in res.data.response_text.lower()
+                and "?" not in res.data.response_text
+            ):
+                res.data = res.data.model_copy(
+                    update={"response_text": f"{res.data.response_text.rstrip()}\n\n{res.data.discovery_question.strip()}"}
                 )
             res.orvyn_metadata = {
                 "intent": orvyn_intent.intent,

@@ -456,3 +456,41 @@ def test_register_requires_secret_key_for_no_email_verification() -> None:
     with pytest.raises(HTTPException) as exc_info:
         asyncio.run(register_user_with_supabase(payload, settings))
     assert exc_info.value.status_code == 503
+
+
+def test_register_detects_duplicate_email_and_mobile() -> None:
+    payload = RegisterRequest(
+        full_name="Duplicate Test",
+        username="fresh_user_99",
+        email="taken@example.com",
+        password="Password123!",
+        mobile_number="+919876543299",
+        role="client",
+    )
+    settings = Settings(
+        supabase_url="https://example.supabase.co",
+        supabase_publishable_key="sb_publishable_test",
+        supabase_secret_key="sb_secret_test",
+    )
+
+    def email_dup(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=[{"id": "u1", "username": "other_user", "email": "taken@example.com", "mobile_number": "+919000000001"}])
+
+    with pytest.raises(HTTPException) as exc_email:
+        async def _run1():
+            async with httpx.AsyncClient(transport=httpx.MockTransport(email_dup)) as mc:
+                await register_user_with_supabase(payload, settings, http_client=mc)
+        asyncio.run(_run1())
+    assert exc_email.value.status_code == 409
+    assert "email" in exc_email.value.detail.lower()
+
+    def mobile_dup(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=[{"id": "u2", "username": "other_user2", "email": "other@example.com", "mobile_number": "+919876543299"}])
+
+    with pytest.raises(HTTPException) as exc_mob:
+        async def _run2():
+            async with httpx.AsyncClient(transport=httpx.MockTransport(mobile_dup)) as mc:
+                await register_user_with_supabase(payload, settings, http_client=mc)
+        asyncio.run(_run2())
+    assert exc_mob.value.status_code == 409
+    assert "mobile" in exc_mob.value.detail.lower()

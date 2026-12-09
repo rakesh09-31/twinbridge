@@ -4,14 +4,22 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
+import { env } from '../config/env';
 import { isSupabaseConfigured, supabase, supabaseConfigError } from '../lib/supabase';
-import { fetchAuthCapabilities, loginWithIdentifier, registerAccountWithBackend } from '../services/api';
+import {
+  fetchAuthCapabilities,
+  fetchMeWithToken,
+  loginWithIdentifier,
+  registerAccountWithBackend,
+} from '../services/api';
 import type {
   AuthCapabilitiesResponse,
+  BackendVerifiedUser,
   ProfileUpdateInput,
   UserProfile,
   UserRole,
@@ -32,6 +40,7 @@ interface SignUpResult {
   needsEmailVerification: boolean;
   email: string;
   username: string;
+  role: UserRole;
   message: string;
 }
 
@@ -46,13 +55,16 @@ interface AuthContextValue {
   profile: UserProfile | null;
   role: UserRole | null;
   loading: boolean;
+  profileLoading: boolean;
+  profileError: string | null;
   isConfigured: boolean;
   configError: string | null;
+  apiConfigError: string | null;
   capabilities: AuthCapabilitiesResponse | null;
   isPasswordRecovery: boolean;
   sessionExpired: boolean;
   signUp: (input: SignUpInput) => Promise<SignUpResult>;
-  signIn: (input: SignInInput) => Promise<UserRole | null>;
+  signIn: (input: SignInInput) => Promise<UserRole>;
   signOut: () => Promise<void>;
   requestPasswordReset: (email: string) => Promise<void>;
   updatePassword: (newPassword: string) => Promise<void>;
@@ -73,36 +85,96 @@ function extractRoleFromMetadata(user: User | null): UserRole | null {
   return null;
 }
 
+function backendUserToProfile(u: BackendVerifiedUser): UserProfile {
+  const nowIso = new Date().toISOString();
+  return {
+    id: u.id,
+    username: u.username || '',
+    full_name: u.full_name || u.username || 'TwinBridge User',
+    email: u.email,
+    mobile_number: u.mobile_number,
+    role: u.role,
+    primary_skill: u.primary_skill,
+    email_verified: u.email_verified,
+    phone_verified: u.phone_verified,
+    avatar_url: u.avatar_url,
+    bio: u.bio || '',
+    location: u.location || '',
+    skills: u.skills || [],
+    profile_completion: u.profile_completion,
+    created_at: nowIso,
+    updated_at: nowIso,
+  };
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
+  const [profileLoading, setProfileLoading] = useState<boolean>(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
   const [capabilities, setCapabilities] = useState<AuthCapabilitiesResponse | null>(null);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(false);
   const [sessionExpired, setSessionExpired] = useState<boolean>(false);
-  const [manualSignOut, setManualSignOut] = useState<boolean>(false);
+  const manualSignOutRef = useRef<boolean>(false);
 
-  const loadProfile = useCallback(async (userId: string): Promise<UserProfile | null> => {
-    if (!supabase) {
+  const loadProfile = useCallback(
+    async (
+      userId: string,
+      accessToken?: string | null,
+      fallbackBackendUser?: BackendVerifiedUser | null,
+    ): Promise<UserProfile | null> => {
+      setProfileError(null);
+      if (!supabase) {
+        if (fallbackBackendUser) {
+          return backendUserToProfile(fallbackBackendUser);
+        }
+        return null;
+      }
+
+      const { data, error } = await supabase
+        .from('profiles')
+        .select(PROFILE_COLUMNS)
+        .eq('id', userId)
+        .maybeSingle();
+
+      if (data) {
+        return data as UserProfile;
+      }
+
+      if (error) {
+        console.error('Supabase profile query failed:', error.message);
+      }
+
+      // Fallback: ask backend /api/auth/me with the caller's verified JWT
+      if (accessToken && !env.apiConfigError) {
+        try {
+          const me = await fetchMeWithToken(accessToken);
+          return backendUserToProfile(me);
+        } catch (backendErr) {
+          const msg = backendErr instanceof Error ? backendErr.message : 'Unable to fetch profile from backend.';
+          console.error('Backend /api/auth/me fallback failed:', msg);
+          setProfileError(msg);
+        }
+      }
+
+      if (fallbackBackendUser) {
+        return backendUserToProfile(fallbackBackendUser);
+      }
+
+      if (error) {
+        setProfileError(error.message);
+      }
       return null;
-    }
-
-    const { data, error } = await supabase
-      .from('profiles')
-      .select(PROFILE_COLUMNS)
-      .eq('id', userId)
-      .maybeSingle();
-
-    if (error) {
-      console.error('Failed to load user profile:', error.message);
-      return null;
-    }
-
-    return (data as UserProfile | null) ?? null;
-  }, []);
+    },
+    [],
+  );
 
   useEffect(() => {
+    if (env.apiConfigError) {
+      return;
+    }
     void fetchAuthCapabilities()
       .then((caps) => setCapabilities(caps))
       .catch(() => {
@@ -132,12 +204,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(restoredSession?.user ?? null);
 
         if (restoredSession?.user) {
-          const loaded = await loadProfile(restoredSession.user.id);
+          setProfileLoading(true);
+          const loaded = await loadProfile(restoredSession.user.id, restoredSession.access_token);
           if (isMounted) {
             setProfile(loaded);
+            setProfileLoading(false);
           }
         } else {
           setProfile(null);
+          setProfileLoading(false);
         }
       } finally {
         if (isMounted) {
@@ -155,8 +230,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setIsPasswordRecovery(true);
       } else if (event === 'SIGNED_OUT') {
         setIsPasswordRecovery(false);
-        setSessionExpired(!manualSignOut);
-        setManualSignOut(false);
+        setSessionExpired(!manualSignOutRef.current);
+        manualSignOutRef.current = false;
       } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
         setSessionExpired(false);
       }
@@ -165,13 +240,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(nextSession?.user ?? null);
 
       if (nextSession?.user) {
-        void loadProfile(nextSession.user.id).then((loaded) => {
-          if (isMounted) {
-            setProfile(loaded);
-          }
-        });
+        setProfileLoading(true);
+        void loadProfile(nextSession.user.id, nextSession.access_token)
+          .then((loaded) => {
+            if (isMounted) {
+              setProfile(loaded);
+            }
+          })
+          .finally(() => {
+            if (isMounted) {
+              setProfileLoading(false);
+            }
+          });
       } else {
         setProfile(null);
+        setProfileLoading(false);
       }
     });
 
@@ -219,6 +302,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         needsEmailVerification: false,
         email: registered.email,
         username: registered.username,
+        role: registered.role,
         message: registered.message,
       };
     },
@@ -226,32 +310,59 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const signIn = useCallback(
-    async ({ identifier, password }: SignInInput): Promise<UserRole | null> => {
+    async ({ identifier, password }: SignInInput): Promise<UserRole> => {
       if (!supabase) {
         throw new Error(supabaseConfigError || 'Supabase is not configured.');
       }
 
       const trimmed = identifier.trim();
-      if (trimmed.includes('@')) {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email: trimmed.toLowerCase(),
-          password,
-        });
+      setSessionExpired(false);
+      setProfileError(null);
 
-        if (error) {
-          if (error.message.toLowerCase().includes('email not confirmed')) {
+      if (trimmed.includes('@')) {
+        let authData: { session: Session | null; user: User | null };
+        let authErr: { message?: string } | null = null;
+        try {
+          const res = await supabase.auth.signInWithPassword({
+            email: trimmed.toLowerCase(),
+            password,
+          });
+          authData = { session: res.data.session, user: res.data.user };
+          authErr = res.error;
+        } catch (networkErr) {
+          const reason = networkErr instanceof Error ? networkErr.message : 'Network error';
+          throw new Error(`Unable to contact authentication service: ${reason}`);
+        }
+
+        if (authErr || !authData.user || !authData.session) {
+          const msg = (authErr?.message || '').toLowerCase();
+          if (msg.includes('email not confirmed')) {
             throw new Error(
               'This legacy account is awaiting activation in Supabase Auth. Please contact support.',
             );
           }
+          if (msg.includes('fetch') || msg.includes('network') || msg.includes('failed to fetch')) {
+            throw new Error('Network error while signing in. Please verify your internet connection.');
+          }
           throw new Error('Invalid username/email or password.');
         }
 
-        setSession(data.session);
-        setUser(data.user);
-        const loaded = await loadProfile(data.user.id);
-        setProfile(loaded);
-        return loaded?.role ?? extractRoleFromMetadata(data.user);
+        setProfileLoading(true);
+        try {
+          setSession(authData.session);
+          setUser(authData.user);
+          const loaded = await loadProfile(authData.user.id, authData.session.access_token);
+          setProfile(loaded);
+          const resolvedRole = loaded?.role ?? extractRoleFromMetadata(authData.user);
+          if (!resolvedRole) {
+            throw new Error(
+              'Signed in, but your profile or account role could not be found. Please refresh or contact support.',
+            );
+          }
+          return resolvedRole;
+        } finally {
+          setProfileLoading(false);
+        }
       }
 
       // Username + Password login: resolve username -> email securely on FastAPI backend
@@ -265,18 +376,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error(sessionErr?.message || 'Unable to establish authenticated session.');
       }
 
-      setSession(sessionData.session);
-      setUser(sessionData.user);
-      const loaded = await loadProfile(sessionData.user.id);
-      setProfile(loaded);
-      return loaded?.role ?? loginData.user.role ?? extractRoleFromMetadata(sessionData.user);
+      setProfileLoading(true);
+      try {
+        setSession(sessionData.session);
+        setUser(sessionData.user);
+        const loaded = await loadProfile(
+          sessionData.user.id,
+          loginData.access_token,
+          loginData.user,
+        );
+        setProfile(loaded);
+        const resolvedRole =
+          loaded?.role ?? loginData.user.role ?? extractRoleFromMetadata(sessionData.user);
+        if (!resolvedRole) {
+          throw new Error(
+            'Signed in, but your profile or account role could not be found. Please refresh or contact support.',
+          );
+        }
+        return resolvedRole;
+      } finally {
+        setProfileLoading(false);
+      }
     },
     [loadProfile],
   );
 
   const signOut = useCallback(async () => {
-    setManualSignOut(true);
+    manualSignOutRef.current = true;
     setSessionExpired(false);
+    setProfileError(null);
     try {
       if (supabase) {
         await supabase.auth.signOut();
@@ -285,6 +413,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(null);
       setUser(null);
       setProfile(null);
+      setProfileLoading(false);
       setIsPasswordRecovery(false);
     }
   }, []);
@@ -344,10 +473,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshProfile = useCallback(async (): Promise<UserProfile | null> => {
     if (!user) return null;
-    const loaded = await loadProfile(user.id);
-    setProfile(loaded);
-    return loaded;
-  }, [loadProfile, user]);
+    setProfileLoading(true);
+    try {
+      const loaded = await loadProfile(user.id, session?.access_token);
+      setProfile(loaded);
+      return loaded;
+    } finally {
+      setProfileLoading(false);
+    }
+  }, [loadProfile, session?.access_token, user]);
 
   const resolvedRole = profile?.role ?? extractRoleFromMetadata(user);
 
@@ -358,8 +492,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       profile,
       role: resolvedRole,
       loading,
+      profileLoading,
+      profileError,
       isConfigured: isSupabaseConfigured,
       configError: supabaseConfigError,
+      apiConfigError: env.apiConfigError,
       capabilities,
       isPasswordRecovery,
       sessionExpired,
@@ -377,6 +514,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       profile,
       resolvedRole,
       loading,
+      profileLoading,
+      profileError,
       capabilities,
       isPasswordRecovery,
       sessionExpired,

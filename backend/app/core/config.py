@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     api_host: str = "0.0.0.0"
     api_port: int = 8000
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    cors_origin_regex: str = ""
     supabase_url: str = ""
     supabase_publishable_key: str = ""
     supabase_secret_key: str = ""
@@ -65,15 +66,15 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins_list(self) -> List[str]:
-        """Return CORS origins from either a JSON list or comma-separated string."""
+        """Return normalized CORS origins (no trailing slashes) from JSON list or comma-separated string."""
         raw = self.cors_origins.strip()
         if not raw:
             return []
         if raw.startswith("["):
             parsed = json.loads(raw)
             if isinstance(parsed, list):
-                return [str(origin).strip() for origin in parsed if str(origin).strip()]
-        return [origin.strip() for origin in raw.split(",") if origin.strip()]
+                return [str(origin).strip().rstrip("/") for origin in parsed if str(origin).strip()]
+        return [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
 
     @property
     def is_supabase_configured(self) -> bool:
@@ -145,7 +146,10 @@ def validate_runtime_settings(settings: Settings) -> list[str]:
             errors.append("Production requires SUPABASE_SECRET_KEY (server-side only).")
 
         origins = settings.cors_origins_list
-        if not origins or any(o == "*" or "localhost" in o or "127.0.0.1" in o for o in origins):
+        origin_regex = settings.cors_origin_regex.strip()
+        if (not origins and not origin_regex) or any(
+            o == "*" or "localhost" in o or "127.0.0.1" in o for o in origins
+        ):
             errors.append("Production CORS_ORIGINS must list explicit trusted non-localhost origins (no '*').")
 
         ollama_url = settings.ollama_base_url.strip().lower()

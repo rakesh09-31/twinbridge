@@ -78,10 +78,36 @@ test('Phase 16: ClientAiTwinPage & FreelancerAIAssistantPage preserve personal A
   assert.ok(clientTwinPage.includes('fetchGeneralPersonalConversation'));
   assert.ok(clientTwinPage.includes('<PersonalMemoryManager'));
   assert.ok(clientTwinPage.includes('project_id: selectedProjectId || null'));
+  assert.ok(clientTwinPage.includes('fullScreenChat'));
+  assert.ok(clientTwinPage.includes('<PersonalTwinChatShell'));
+  assert.ok(clientTwinPage.includes('<PersonalTwinMemoryModal'));
   assert.equal(clientTwinPage.includes('disabled={sending || !selectedProjectId}'), false);
+  // Ensure old dashboard clutter is removed from main chatbot pages
+  assert.equal(clientTwinPage.includes('LEARNED PREFERENCES'), false);
+  assert.equal(clientTwinPage.includes('Confirmed Profile ('), false);
 
   const freelancerPage = readSrc('pages/FreelancerAIAssistantPage.tsx');
   assert.ok(freelancerPage.includes('<PersonalMemoryManager'));
+  assert.ok(freelancerPage.includes('fullScreenChat'));
+  assert.ok(freelancerPage.includes('<PersonalTwinChatShell'));
+  assert.ok(freelancerPage.includes('<PersonalTwinMemoryModal'));
+  assert.equal(freelancerPage.includes('Recent AI Conversations'), false);
+  assert.equal(freelancerPage.includes('Upcoming Deadlines'), false);
+
+  const chatShell = readSrc('components/ai/PersonalTwinChatShell.tsx');
+  assert.ok(chatShell.includes('My AI Twin'));
+  assert.ok(chatShell.includes('New chat'));
+  assert.ok(chatShell.includes('Stop Questions'));
+  assert.ok(chatShell.includes('Pause'));
+  assert.ok(chatShell.includes('Resume Learning'));
+  assert.ok(chatShell.includes('<MarkdownMessage'));
+  assert.ok(chatShell.includes("e.key === 'Enter' && !e.shiftKey"));
+  assert.ok(chatShell.includes('flex-1 overflow-y-auto') || chatShell.includes('min-h-0 flex-1 overflow-y-auto'));
+
+  const portalLayout = readSrc('components/PortalLayout.tsx');
+  assert.ok(portalLayout.includes('fullScreenChat'));
+  assert.ok(portalLayout.includes('h-[calc(100dvh-3.5rem)]'));
+  assert.ok(portalLayout.includes('pb-16'));
 
   const memMgr = readSrc('components/ai/PersonalMemoryManager.tsx');
   assert.ok(memMgr.includes('resolvePersonalMemoryConflict'));
@@ -131,4 +157,26 @@ test('Phase 16: delivery status helper distinguishes sent, delivered, and read a
   ];
   assert.equal(computeMessageDeliveryStatus(msg, readState, 'client-1'), 'read');
   assert.equal(validateChatMessageDraft('Hello', false), null);
+});
+
+test('Production Auth & Vercel Fixes: RegisterPage hooks order, AuthContext fallback, ProtectedRoute anti-loop, and vercel configs', () => {
+  const registerPage = readSrc('pages/RegisterPage.tsx');
+  const firstEffectIdx = registerPage.indexOf('useEffect(');
+  const firstConditionalReturnIdx = registerPage.indexOf('if (authLoading');
+  assert.ok(firstEffectIdx > 0 && firstConditionalReturnIdx > firstEffectIdx, 'useEffect must run before conditional returns');
+  assert.ok(registerPage.includes('await signIn({ identifier: result.email, password })'));
+
+  const authCtx = readSrc('contexts/AuthContext.tsx');
+  assert.ok(authCtx.includes('manualSignOutRef'));
+  assert.ok(authCtx.includes('fetchMeWithToken'));
+  assert.ok(authCtx.includes('profileLoading'));
+  assert.ok(authCtx.includes('if (!resolvedRole)'));
+
+  const protectedRoute = readSrc('components/ProtectedRoute.tsx');
+  assert.ok(protectedRoute.includes('profileLoading'));
+  assert.ok(protectedRoute.includes('Profile Not Found'));
+
+  const envFile = readSrc('config/env.ts');
+  assert.ok(envFile.includes('apiConfigError'));
+  assert.ok(envFile.includes('pointsToLocalhost'));
 });

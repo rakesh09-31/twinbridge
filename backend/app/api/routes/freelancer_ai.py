@@ -550,7 +550,12 @@ async def chat_with_freelancer_ai(
             )
 
     learned_count = 0
+    learned_summaries: list[str] = []
     answered = list(disc_state.get("answered_categories") or [])
+    if disc_state.get("last_question_category") and not cmd:
+        if extracted_list or len(payload.message.strip().split()) >= 2:
+            if disc_state["last_question_category"] not in answered:
+                answered.append(str(disc_state["last_question_category"]))
     for ext in extracted_list[:4]:
         row = await insert_freelancer_memory(
             freelancer_id=current_user.id,
@@ -571,6 +576,7 @@ async def chat_with_freelancer_ai(
         if row:
             existing_f_mems.insert(0, row)
             learned_count += 1
+            learned_summaries.append(str(row.get("content") or ext.content)[:120])
         cat, _ = map_freelancer_category(ext.category)
         if cat not in answered:
             answered.append(cat)
@@ -629,6 +635,7 @@ async def chat_with_freelancer_ai(
         "ai_message": ai_msg_rows[0] if ai_msg_rows else None,
         "structured_response": structured.model_dump(),
         "learned_memories_count": learned_count,
+        "learned_memories": learned_summaries,
         "orvyn": ai_res.orvyn_metadata,
         "discovery": {"status": saved_disc.get("status", "active")},
     }
@@ -821,9 +828,17 @@ async def stream_chat_with_freelancer_ai(
         disc_state["status"] = "active"
 
     routing = OrvynAdapter.classify_intent(payload.message, role="freelancer")
+    disc_progress = build_discovery_progress_summary(
+        memories=existing_f_mems, discovery_state=disc_state, owner_role="freelancer"
+    )
+    f_asked_qs = [str(q) for q in (disc_state.get("asked_questions") or [])[-8:]]
+    f_next_cat = (disc_progress["missing_categories"] or ["working_habits"])[0]
     disc_hint = (
-        "Personal discovery is ACTIVE. After helping with the freelancer's request, optionally ask ONE concise question "
-        "about their preferred stack, workflow, or estimates."
+        f"Personal discovery is ACTIVE (next focus category: {f_next_cat}). "
+        f"Previous question: {disc_state.get('last_question_text') or 'None'}. "
+        f"Already asked questions (DO NOT repeat): {'; '.join(f_asked_qs) or 'None'}. "
+        "First answer directly. If the freelancer shared a tech stack, coding habit, or preference, briefly note 'I'll remember that...' "
+        "and end with ONE concise adaptive question about an unlearned area."
         if disc_state.get("status") == "active"
         else f"Personal discovery is {str(disc_state.get('status') or 'stopped').upper()}. Do NOT ask discovery questions."
     )
@@ -867,6 +882,10 @@ async def stream_chat_with_freelancer_ai(
                 learned_count = 0
                 answered = list(disc_state.get("answered_categories") or [])
                 if ai_available and final_text and not cmd:
+                    if disc_state.get("last_question_category") and len(payload.message.strip().split()) >= 2:
+                        lcat = str(disc_state["last_question_category"])
+                        if lcat not in answered:
+                            answered.append(lcat)
                     for sig in extract_deterministic_signals(payload.message, owner_role="freelancer")[:3]:
                         row = await insert_freelancer_memory(
                             freelancer_id=current_user.id,
@@ -891,10 +910,20 @@ async def stream_chat_with_freelancer_ai(
                         if cat not in answered:
                             answered.append(cat)
 
-                if disc_state.get("status") != "active":
+                asked = list(disc_state.get("asked_questions") or [])
+                if disc_state.get("status") == "active" and "?" in final_text:
+                    q_candidate = final_text.rsplit("?", 1)[0].split("\n")[-1].split(".")[-1].strip()
+                    if len(q_candidate) >= 6:
+                        q_full = f"{q_candidate}?"
+                        if q_full not in asked:
+                            asked.append(q_full)
+                        disc_state["last_question_category"] = f_next_cat
+                        disc_state["last_question_text"] = q_full
+                elif disc_state.get("status") != "active":
                     disc_state["last_question_category"] = None
                     disc_state["last_question_text"] = None
                 disc_state["answered_categories"] = answered
+                disc_state["asked_questions"] = asked[-30:]
                 saved_disc = await save_discovery_state(
                     user_id=current_user.id,
                     owner_role="freelancer",

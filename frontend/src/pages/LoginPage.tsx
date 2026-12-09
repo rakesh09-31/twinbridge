@@ -10,7 +10,18 @@ interface LoginRouteState {
 }
 
 export function LoginPage() {
-  const { user, role, loading: authLoading, isConfigured, capabilities, signIn } = useAuth();
+  const {
+    user,
+    role,
+    loading: authLoading,
+    profileLoading,
+    isConfigured,
+    configError,
+    apiConfigError,
+    sessionExpired: contextSessionExpired,
+    capabilities,
+    signIn,
+  } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const routeState = (location.state as LoginRouteState | null) ?? null;
@@ -23,7 +34,7 @@ export function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (authLoading) {
+  if (authLoading || (user && profileLoading && !role)) {
     return (
       <main className="flex min-h-[70vh] items-center justify-center px-4">
         <Loader2 className="h-6 w-6 animate-spin text-[#B85CFF]" />
@@ -47,6 +58,10 @@ export function LoginPage() {
     setSubmitting(true);
     try {
       const signedInRole = await signIn({ identifier, password });
+      if (signedInRole !== 'client' && signedInRole !== 'freelancer') {
+        setError('Your profile or account role could not be determined. Please contact support.');
+        return;
+      }
       navigate(getDashboardPathForRole(signedInRole), { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid username/email or password.');
@@ -54,6 +69,8 @@ export function LoginPage() {
       setSubmitting(false);
     }
   };
+
+  const showSessionExpired = Boolean(routeState?.sessionExpired || contextSessionExpired);
 
   return (
     <main className="mx-auto flex max-w-md flex-col gap-5 px-4 py-12 sm:px-6">
@@ -69,10 +86,28 @@ export function LoginPage() {
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 space-y-4" noValidate>
-          {routeState?.sessionExpired && !error && (
+          {configError && (
             <div
               role="alert"
-              className="rounded-xl border border-amber-500/40 bg-amber-950/30 px-4 py-3 text-xs font-medium text-amber-200"
+              className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200"
+            >
+              {configError}
+            </div>
+          )}
+
+          {apiConfigError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200"
+            >
+              {apiConfigError}
+            </div>
+          )}
+
+          {showSessionExpired && !error && (
+            <div
+              role="alert"
+              className="rounded-xl border border-amber-500/40 bg-amber-950/30 px-4 py-3 text-xs font-medium text-amber-800 dark:text-amber-200"
             >
               Your session has expired. Please sign in again.
             </div>
@@ -100,7 +135,7 @@ export function LoginPage() {
           {capabilities && !capabilities.username_login_configured && (
             <div className="rounded-xl border border-sky-200 bg-sky-50/80 px-3.5 py-2.5 text-[11px] text-[#0F294A] dark:border-slate-700 dark:bg-slate-900/60 dark:text-sky-200">
               Email login is active. Username-to-email resolution requires{' '}
-              <code className="font-mono">SUPABASE_SECRET_KEY</code> in <code className="font-mono">backend/.env</code>.
+              <code className="font-mono">SUPABASE_SECRET_KEY</code> in backend environment variables.
             </div>
           )}
 

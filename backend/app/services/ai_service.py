@@ -533,7 +533,7 @@ class ClientAiTwinService:
             f"{', '.join(CLIENT_DISCOVERY_CATEGORIES)}, project_requirements.\n"
             "   - Do NOT re-extract items already listed in CONFIRMED_CLIENT_FACTS or UNCONFIRMED_EXTRACTED_FACTS.\n"
             "   - Never store passwords, tokens, secrets, or sensitive personal attributes (religion, politics, health, ethnicity).\n"
-            "   - Acknowledge new preferences or dislikes empathetically and note you've recorded them (asking confirmation for important or conflicting ones).\n"
+            "   - Acknowledge new preferences or dislikes warmly and naturally (e.g. 'I'll remember that you prefer...'), saving them into extracted_memories without interrupting with raw IDs or stats (asking confirmation when uncertain or conflicting).\n"
             "   - If LATEST_MESSAGE confirms pending unconfirmed observations (e.g. 'yes', 'confirm', 'save that'), "
             "include their IDs in confirm_memory_ids (and set confirm_latest_unconfirmed=true) and confirm clearly.\n"
             "   - If LATEST_MESSAGE rejects, deletes, or corrects stored memories, populate reject_memory_ids, delete_memory_ids, "
@@ -694,6 +694,7 @@ class ClientAiTwinService:
             and validated.is_discovery_question
             and validated.discovery_question
             and validated.discovery_question.strip().lower() not in validated.response_text.lower()
+            and "?" not in validated.response_text
         ):
             dq = validated.discovery_question.strip()
             validated = validated.model_copy(

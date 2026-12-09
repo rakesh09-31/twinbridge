@@ -28,7 +28,17 @@ import {
 } from '../utils/validation';
 
 export function RegisterPage() {
-  const { user, role: activeRole, loading: authLoading, isConfigured, signUp } = useAuth();
+  const {
+    user,
+    role: activeRole,
+    loading: authLoading,
+    profileLoading,
+    isConfigured,
+    configError,
+    apiConfigError,
+    signUp,
+    signIn,
+  } = useAuth();
   const navigate = useNavigate();
 
   const [selectedRole, setSelectedRole] = useState<UserRole>('client');
@@ -49,18 +59,6 @@ export function RegisterPage() {
   const [usernameStatus, setUsernameStatus] = useState<
     'idle' | 'checking' | 'available' | 'taken' | 'error'
   >('idle');
-
-  if (authLoading) {
-    return (
-      <main className="flex min-h-[70vh] items-center justify-center px-4">
-        <Loader2 className="h-6 w-6 animate-spin text-[#B85CFF]" />
-      </main>
-    );
-  }
-
-  if (user && activeRole) {
-    return <Navigate to={getDashboardPathForRole(activeRole)} replace />;
-  }
 
   useEffect(() => {
     const normalized = normalizeUsername(username);
@@ -91,7 +89,15 @@ export function RegisterPage() {
     };
   }, [username]);
 
-  if (!authLoading && user && activeRole) {
+  if (authLoading || (user && profileLoading && !activeRole)) {
+    return (
+      <main className="flex min-h-[70vh] items-center justify-center px-4">
+        <Loader2 className="h-6 w-6 animate-spin text-[#B85CFF]" />
+      </main>
+    );
+  }
+
+  if (user && activeRole) {
     return <Navigate to={getDashboardPathForRole(activeRole)} replace />;
   }
 
@@ -171,15 +177,21 @@ export function RegisterPage() {
         primarySkill: resolvedSkill,
       });
 
-      navigate('/login', {
-        replace: true,
-        state: {
-          registrationSuccess:
-            result.message ||
-            'Registration successful. You can log in immediately with your username or email and password.',
-          registeredUsername: result.username,
-        },
-      });
+      // Immediately establish an authenticated session and route to the user's dashboard
+      try {
+        const signedInRole = await signIn({ identifier: result.email, password });
+        navigate(getDashboardPathForRole(signedInRole), { replace: true });
+      } catch {
+        navigate('/login', {
+          replace: true,
+          state: {
+            registrationSuccess:
+              result.message ||
+              'Registration successful. You can log in immediately with your username or email and password.',
+            registeredUsername: result.username,
+          },
+        });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to register account.');
     } finally {
@@ -201,6 +213,24 @@ export function RegisterPage() {
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 space-y-4" noValidate>
+          {configError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200"
+            >
+              {configError}
+            </div>
+          )}
+
+          {apiConfigError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200"
+            >
+              {apiConfigError}
+            </div>
+          )}
+
           {error && (
             <div
               role="alert"

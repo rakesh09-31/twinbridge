@@ -697,6 +697,34 @@ def test_16_to_20_future_project_retrieval_security_offline_and_budget_guard() -
         app.dependency_overrides.clear()
 
 
+def test_conversational_discovery_busy_pause_and_new_general_chat() -> None:
+    """Conversational AI Twin UI support: busy deferral pauses discovery and New Chat resets general thread without losing memory."""
+    from app.services.learning_engine import detect_discovery_command
+
+    assert detect_discovery_command("I'm busy right now, let's just build the brief") == "pause"
+    assert detect_discovery_command("Stop asking questions") == "stop"
+    assert detect_discovery_command("Resume learning") == "start"
+
+    db = _Phase17Db()
+    _use(CLIENT_1)
+    p1, p2, p3, p4 = _patches(db)
+    try:
+        with p1, p2, p3, p4:
+            created = client.post(
+                "/api/ai/personal-clone/memories",
+                json={"memory_category": "design_preferences", "content": "Black and purple dark theme", "is_confirmed": True},
+            )
+            assert created.status_code == 201
+            fresh = client.post("/api/client/ai-twin/general/new")
+            assert fresh.status_code == 200
+            assert fresh.json()["messages"] == []
+            # Learned memories must remain intact after starting a new chat!
+            mems = client.get("/api/ai/personal-clone/memories")
+            assert any("Black and purple dark theme" in m["memory_content"] for m in mems.json()["memories"])
+    finally:
+        app.dependency_overrides.clear()
+
+
 def test_phase17_live_ollama_future_project_personalization() -> None:
     """Live Qwen3:4B check: Client Twin retrieves Project 1 permanent preference & rejected design when planning Project 2."""
     db = _Phase17Db()

@@ -612,6 +612,52 @@ async def get_general_personal_conversation(
     return {"conversation": conv, "messages": msgs}
 
 
+@router.post("/general/new", summary="Start a Fresh Project-Independent Client AI Twin Conversation")
+async def start_new_general_personal_conversation(
+    current_user: AuthenticatedUser = Depends(require_role("client")),
+    token: str = Depends(get_bearer_token),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Create a fresh general AI Twin conversation (or reset fallback thread while keeping all memories intact)."""
+    try:
+        created = await supabase_user_request(
+            "POST",
+            "client_ai_conversations",
+            token,
+            settings,
+            json_body={
+                "client_id": current_user.id,
+                "project_id": None,
+                "title": "My AI Twin — Chat",
+            },
+            prefer="return=representation",
+        )
+        if isinstance(created, list) and created:
+            return {"conversation": created[0], "messages": []}
+    except HTTPException:
+        pass
+
+    rows = await _safe_supabase_get(
+        "client_ai_twins", token, settings, {"client_id": f"eq.{current_user.id}", "limit": "1"}
+    )
+    prefs = dict((rows[0].get("ai_preferences") or {}) if rows and isinstance(rows[0].get("ai_preferences"), dict) else {})
+    prefs["personal_chat_history"] = []
+    try:
+        await supabase_user_request(
+            "POST",
+            "client_ai_twins",
+            token,
+            settings,
+            params={"on_conflict": "client_id"},
+            json_body={"client_id": current_user.id, "ai_preferences": prefs},
+            prefer="resolution=merge-duplicates,return=minimal",
+        )
+    except HTTPException:
+        pass
+    conv, _ = await _load_general_personal_chat(current_user.id, token, settings)
+    return {"conversation": conv, "messages": []}
+
+
 @router.post("/chat", summary="Chat with Client AI Twin")
 async def chat_with_client_ai_twin(
     payload: ClientAiChatRequest,
@@ -1087,9 +1133,14 @@ async def stream_chat_with_client_ai_twin(
     progress = build_discovery_progress_summary(
         memories=memories, discovery_state=discovery_state, owner_role="client"
     )
+    asked_qs = [str(q) for q in (discovery_state.get("asked_questions") or [])[-8:]]
+    next_cat = (progress["missing_categories"] or ["personal_interests"])[0]
     disc_hint = (
-        f"Personal discovery is ACTIVE (next focus category: {(progress['missing_categories'] or ['personal_interests'])[0]}). "
-        "After answering the client directly, naturally end with ONE helpful question about an unlearned category."
+        f"Personal discovery is ACTIVE (next focus category: {next_cat}). "
+        f"Previous question: {discovery_state.get('last_question_text') or 'None'}. "
+        f"Already asked questions (DO NOT repeat these): {'; '.join(asked_qs) or 'None'}. "
+        "First answer directly. If the client shared a preference/style/goal, briefly note 'I'll remember that...' naturally "
+        "without dumping IDs or stats, then end with ONE relevant adaptive question about an unlearned area."
         if discovery_state.get("status") == "active"
         else f"Personal discovery is {str(discovery_state.get('status') or 'stopped').upper()}. Do NOT ask discovery interview questions."
     )
@@ -1133,6 +1184,10 @@ async def stream_chat_with_client_ai_twin(
                 extracted_count = 0
                 answered = list(discovery_state.get("answered_categories") or [])
                 if ai_available and final_text and not cmd:
+                    if discovery_state.get("last_question_category") and len(payload.message.strip().split()) >= 2:
+                        lcat = str(discovery_state["last_question_category"])
+                        if lcat not in answered:
+                            answered.append(lcat)
                     for sig in extract_deterministic_signals(payload.message, owner_role="client")[:3]:
                         row = await insert_client_memory(
                             client_id=current_user.id,
@@ -1156,10 +1211,20 @@ async def stream_chat_with_client_ai_twin(
                         if cat not in answered:
                             answered.append(cat)
 
-                if discovery_state.get("status") != "active":
+                asked = list(discovery_state.get("asked_questions") or [])
+                if discovery_state.get("status") == "active" and "?" in final_text:
+                    q_candidate = final_text.rsplit("?", 1)[0].split("\n")[-1].split(".")[-1].strip()
+                    if len(q_candidate) >= 6:
+                        q_full = f"{q_candidate}?"
+                        if q_full not in asked:
+                            asked.append(q_full)
+                        discovery_state["last_question_category"] = next_cat
+                        discovery_state["last_question_text"] = q_full
+                elif discovery_state.get("status") != "active":
                     discovery_state["last_question_category"] = None
                     discovery_state["last_question_text"] = None
                 discovery_state["answered_categories"] = answered
+                discovery_state["asked_questions"] = asked[-30:]
                 saved_disc = await save_discovery_state(
                     user_id=current_user.id,
                     owner_role="client",

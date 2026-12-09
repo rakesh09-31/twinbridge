@@ -65,8 +65,30 @@ function getBaseUrl(): string {
   return env.apiBaseUrl.replace(/\/+$/, '');
 }
 
+function ensureBackendUrlConfigured(actionLabel: string): string {
+  if (env.apiConfigError) {
+    throw new ApiError(`${actionLabel}: ${env.apiConfigError}`);
+  }
+  return getBaseUrl();
+}
+
+async function parseJsonOrThrowHtmlError<T>(response: Response, path: string): Promise<T> {
+  const ctype = (response.headers.get('content-type') || '').toLowerCase();
+  if (!ctype.includes('application/json')) {
+    throw new ApiError(
+      `Unexpected non-JSON response from backend (${path}). Verify VITE_API_BASE_URL points to the deployed FastAPI backend.`,
+      response.status,
+    );
+  }
+  return (await response.json()) as T;
+}
+
 async function parseErrorDetail(response: Response, fallback: string): Promise<string> {
   try {
+    const ctype = (response.headers.get('content-type') || '').toLowerCase();
+    if (!ctype.includes('application/json')) {
+      return fallback;
+    }
     const body = (await response.json()) as { detail?: string | Array<{ msg?: string }> };
     if (typeof body.detail === 'string' && body.detail) {
       return body.detail;
@@ -85,7 +107,8 @@ async function authorizedJson<T>(
   accessToken: string,
   options: { method?: string; body?: unknown } = {},
 ): Promise<T> {
-  const endpoint = `${getBaseUrl()}${path}`;
+  const baseUrl = ensureBackendUrlConfigured(`Request to ${path} failed`);
+  const endpoint = `${baseUrl}${path}`;
   let response: Response;
   try {
     response = await fetch(endpoint, {
@@ -107,11 +130,12 @@ async function authorizedJson<T>(
     throw new ApiError(detail, response.status);
   }
 
-  return (await response.json()) as T;
+  return parseJsonOrThrowHtmlError<T>(response, path);
 }
 
 export async function fetchBackendHealth(): Promise<HealthCheckResult> {
-  const endpoint = `${getBaseUrl()}/api/health`;
+  const baseUrl = ensureBackendUrlConfigured('Backend health check unavailable');
+  const endpoint = `${baseUrl}/api/health`;
   const startedAt = performance.now();
 
   let response: Response;
@@ -133,12 +157,13 @@ export async function fetchBackendHealth(): Promise<HealthCheckResult> {
     throw new ApiError(`Backend health check returned HTTP ${response.status}`, response.status);
   }
 
-  const data = (await response.json()) as HealthStatusResponse;
+  const data = await parseJsonOrThrowHtmlError<HealthStatusResponse>(response, '/api/health');
   return { data, latencyMs };
 }
 
 export async function fetchSupabaseHealth(): Promise<SupabaseHealthResponse> {
-  const endpoint = `${getBaseUrl()}/api/health/supabase`;
+  const baseUrl = ensureBackendUrlConfigured('Supabase health check unavailable');
+  const endpoint = `${baseUrl}/api/health/supabase`;
   let response: Response;
   try {
     response = await fetch(endpoint, {
@@ -154,11 +179,12 @@ export async function fetchSupabaseHealth(): Promise<SupabaseHealthResponse> {
     throw new ApiError(`Supabase health check returned HTTP ${response.status}`, response.status);
   }
 
-  return (await response.json()) as SupabaseHealthResponse;
+  return parseJsonOrThrowHtmlError<SupabaseHealthResponse>(response, '/api/health/supabase');
 }
 
 export async function fetchBackendAuthStatus(): Promise<AuthStatusResponse> {
-  const endpoint = `${getBaseUrl()}/api/auth/status`;
+  const baseUrl = ensureBackendUrlConfigured('Auth status unavailable');
+  const endpoint = `${baseUrl}/api/auth/status`;
   const response = await fetch(endpoint, {
     method: 'GET',
     headers: { Accept: 'application/json' },
@@ -166,11 +192,12 @@ export async function fetchBackendAuthStatus(): Promise<AuthStatusResponse> {
   if (!response.ok) {
     throw new ApiError(`Auth status returned HTTP ${response.status}`, response.status);
   }
-  return (await response.json()) as AuthStatusResponse;
+  return parseJsonOrThrowHtmlError<AuthStatusResponse>(response, '/api/auth/status');
 }
 
 export async function fetchAuthCapabilities(): Promise<AuthCapabilitiesResponse> {
-  const endpoint = `${getBaseUrl()}/api/auth/capabilities`;
+  const baseUrl = ensureBackendUrlConfigured('Auth capabilities unavailable');
+  const endpoint = `${baseUrl}/api/auth/capabilities`;
   const response = await fetch(endpoint, {
     method: 'GET',
     headers: { Accept: 'application/json' },
@@ -178,11 +205,12 @@ export async function fetchAuthCapabilities(): Promise<AuthCapabilitiesResponse>
   if (!response.ok) {
     throw new ApiError(`Auth capabilities returned HTTP ${response.status}`, response.status);
   }
-  return (await response.json()) as AuthCapabilitiesResponse;
+  return parseJsonOrThrowHtmlError<AuthCapabilitiesResponse>(response, '/api/auth/capabilities');
 }
 
 export async function checkUsernameAvailability(username: string): Promise<UsernameAvailabilityResponse> {
-  const endpoint = `${getBaseUrl()}/api/auth/username-availability?username=${encodeURIComponent(username)}`;
+  const baseUrl = ensureBackendUrlConfigured('Username availability check unavailable');
+  const endpoint = `${baseUrl}/api/auth/username-availability?username=${encodeURIComponent(username)}`;
   const response = await fetch(endpoint, {
     method: 'GET',
     headers: { Accept: 'application/json' },
@@ -191,13 +219,18 @@ export async function checkUsernameAvailability(username: string): Promise<Usern
     const detail = await parseErrorDetail(response, `Username check failed (HTTP ${response.status})`);
     throw new ApiError(detail, response.status);
   }
-  return (await response.json()) as UsernameAvailabilityResponse;
+  return parseJsonOrThrowHtmlError<UsernameAvailabilityResponse>(response, '/api/auth/username-availability');
+}
+
+export async function fetchMeWithToken(accessToken: string): Promise<BackendVerifiedUser> {
+  return authorizedJson<BackendVerifiedUser>('/api/auth/me', accessToken);
 }
 
 export async function registerAccountWithBackend(
   payload: RegisterApiPayload,
 ): Promise<RegisterApiResponse> {
-  const endpoint = `${getBaseUrl()}/api/auth/register`;
+  const baseUrl = ensureBackendUrlConfigured('Registration unavailable');
+  const endpoint = `${baseUrl}/api/auth/register`;
   let response: Response;
   try {
     response = await fetch(endpoint, {
@@ -218,14 +251,15 @@ export async function registerAccountWithBackend(
     throw new ApiError(detail, response.status);
   }
 
-  return (await response.json()) as RegisterApiResponse;
+  return parseJsonOrThrowHtmlError<RegisterApiResponse>(response, '/api/auth/register');
 }
 
 export async function loginWithIdentifier(
   identifier: string,
   password: string,
 ): Promise<LoginApiResponse> {
-  const endpoint = `${getBaseUrl()}/api/auth/login`;
+  const baseUrl = ensureBackendUrlConfigured('Login service unavailable');
+  const endpoint = `${baseUrl}/api/auth/login`;
   let response: Response;
   try {
     response = await fetch(endpoint, {
@@ -246,7 +280,7 @@ export async function loginWithIdentifier(
     throw new ApiError(detail, response.status);
   }
 
-  return (await response.json()) as LoginApiResponse;
+  return parseJsonOrThrowHtmlError<LoginApiResponse>(response, '/api/auth/login');
 }
 
 export async function verifyRoleEndpoint(
@@ -897,6 +931,13 @@ export async function sendClientAiChat(
   user_message: ClientAiMessage | null;
   ai_message: ClientAiMessage | null;
   structured_response?: AiTwinStructuredMetadata | null;
+  memory_updates?: {
+    extracted?: Array<{ id?: string; content?: string }>;
+    confirmed?: string[];
+    rejected?: string[];
+    deleted?: string[];
+    updated?: string[];
+  };
   discovery?: import('../types/aiTwin').DiscoveryProgressInfo;
   error?: string | null;
 }> {
@@ -910,6 +951,14 @@ export async function fetchGeneralPersonalConversation(
   accessToken: string,
 ): Promise<{ conversation: ClientAiConversation; messages: ClientAiMessage[] }> {
   return authorizedJson('/api/client/ai-twin/general/conversation', accessToken);
+}
+
+export async function startNewGeneralPersonalConversation(
+  accessToken: string,
+): Promise<{ conversation: ClientAiConversation; messages: ClientAiMessage[] }> {
+  return authorizedJson('/api/client/ai-twin/general/new', accessToken, {
+    method: 'POST',
+  });
 }
 
 async function consumeAuthorizedNdjsonStream<
@@ -1129,6 +1178,8 @@ export async function sendFreelancerAiChat(
   user_message: FreelancerAiMessage | null;
   ai_message: FreelancerAiMessage | null;
   structured_response?: FreelancerAiStructuredMetadata | null;
+  learned_memories_count?: number;
+  learned_memories?: string[];
   error?: string | null;
 }> {
   return authorizedJson('/api/freelancer/ai/chat', accessToken, {
@@ -1141,12 +1192,14 @@ export async function streamFreelancerAiChat(
   accessToken: string,
   payload: { project_id?: string | null; conversation_id?: string | null; message: string },
   onChunk: (chunk: import('../types/aiTwin').NdjsonStreamChunk<FreelancerAiMessage, FreelancerAiConversation>) => void,
+  signal?: AbortSignal,
 ) {
   return consumeAuthorizedNdjsonStream<FreelancerAiMessage, FreelancerAiConversation>(
     '/api/freelancer/ai/chat/stream',
     accessToken,
     payload,
     onChunk,
+    signal,
   );
 }
 
@@ -1681,7 +1734,7 @@ export async function generateProjectReport(
 }
 
 export async function downloadProjectReportPdf(accessToken: string, reportId: string) {
-  const baseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
+  const baseUrl = ensureBackendUrlConfigured('Report download unavailable');
   const resp = await fetch(`${baseUrl}/api/reports/${encodeURIComponent(reportId)}/download`, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
@@ -2023,7 +2076,7 @@ export async function fetchNetworkStories(accessToken: string) {
 }
 
 export async function createNetworkStory(accessToken: string, caption: string, file?: File | null) {
-  const baseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
+  const baseUrl = ensureBackendUrlConfigured('Story creation unavailable');
   const formData = new FormData();
   formData.append('caption', caption);
   if (file) formData.append('file', file);
@@ -2033,10 +2086,10 @@ export async function createNetworkStory(accessToken: string, caption: string, f
     body: formData,
   });
   if (!resp.ok) {
-    const errBody = await resp.json().catch(() => ({}));
-    throw new Error(errBody.detail || `Failed to create story (${resp.status}).`);
+    const detail = await parseErrorDetail(resp, `Failed to create story (${resp.status}).`);
+    throw new ApiError(detail, resp.status);
   }
-  return resp.json() as Promise<{ story: Record<string, unknown> }>;
+  return parseJsonOrThrowHtmlError<{ story: Record<string, unknown> }>(resp, '/api/stories');
 }
 
 export async function markStoryViewed(accessToken: string, storyId: string) {

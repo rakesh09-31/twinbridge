@@ -97,7 +97,9 @@ _STOP_COMMAND_RE = re.compile(
     re.IGNORECASE,
 )
 _PAUSE_COMMAND_RE = re.compile(
-    r"\b(?:pause\s+(?:learning|discovery|questions)|take\s+a\s+break\s+from\s+questions)\b",
+    r"\b(?:pause\s+(?:learning|discovery|questions)|take\s+a\s+break\s+from\s+questions|"
+    r"i\s*(?:am|'m)\s+busy(?:\s+right\s+now)?|too\s+busy(?:\s+right\s+now)?|"
+    r"not\s+(?:right\s+)?now|skip\s+questions(?:\s+for\s+now)?)\b",
     re.IGNORECASE,
 )
 _START_COMMAND_RE = re.compile(

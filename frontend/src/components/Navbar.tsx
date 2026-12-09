@@ -18,7 +18,9 @@ export function Navbar({ isDark, onToggleTheme }: NavbarProps) {
     location.pathname.startsWith('/client/workspace') ||
     location.pathname.startsWith('/client/messages') ||
     location.pathname.startsWith('/freelancer/messages') ||
-    location.pathname.startsWith('/app/messages');
+    location.pathname.startsWith('/app/messages') ||
+    location.pathname.startsWith('/client/ai-twin') ||
+    location.pathname.startsWith('/freelancer/ai-assistant');
   const [unreadCount, setUnreadCount] = useState(0);
   const [notifUnreadCount, setNotifUnreadCount] = useState(0);
 

@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 import logging
+import os
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -28,20 +29,28 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
-    """Validate configuration and verify Ollama Qwen3:4B availability at startup."""
+    """Validate configuration and check Ollama Qwen3:4B availability when not in serverless cold start."""
     settings = get_settings()
+    is_serverless = bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
     config_errors = validate_runtime_settings(settings)
     if config_errors:
-        if settings.environment.strip().lower() == "production":
-            raise RuntimeError("Invalid production configuration: " + "; ".join(config_errors))
+        fatal_errors = [
+            err for err in config_errors if "OLLAMA_BASE_URL" not in err and (not is_serverless or "CORS_ORIGINS" not in err)
+        ]
         for err in config_errors:
             logger.warning("Configuration warning: %s", err)
-    ai_health, _models = await ClientAiTwinService(settings).check_model_health()
-    application.state.ai_health = ai_health
-    if ai_health.model_available:
-        logger.info("Client AI Twin model '%s' is ready via Ollama.", ai_health.configured_model)
+        if fatal_errors and settings.environment.strip().lower() == "production":
+            raise RuntimeError("Invalid production configuration: " + "; ".join(fatal_errors))
+
+    if is_serverless:
+        application.state.ai_health = None
     else:
-        logger.warning("Client AI Twin model unavailable at startup: %s", ai_health.error_message)
+        ai_health, _models = await ClientAiTwinService(settings).check_model_health()
+        application.state.ai_health = ai_health
+        if ai_health.model_available:
+            logger.info("Client AI Twin model '%s' is ready via Ollama.", ai_health.configured_model)
+        else:
+            logger.warning("Client AI Twin model unavailable at startup: %s", ai_health.error_message)
     yield
 
 
@@ -63,6 +72,7 @@ def create_app() -> FastAPI:
     application.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins_list,
+        allow_origin_regex=settings.cors_origin_regex.strip() or None,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "Accept"],

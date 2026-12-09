@@ -11,6 +11,7 @@ interface PortalLayoutProps {
   rightRail?: ReactNode;
   children: ReactNode;
   wide?: boolean;
+  fullScreenChat?: boolean;
 }
 
 export function PortalLayout({
@@ -20,6 +21,7 @@ export function PortalLayout({
   action,
   children,
   wide = false,
+  fullScreenChat = false,
 }: PortalLayoutProps) {
   const isClient = portalRole === 'client';
 
@@ -46,9 +48,21 @@ export function PortalLayout({
       ];
 
   return (
-    <div className="min-h-[calc(100vh-3.5rem)] bg-slate-50 pb-24 dark:bg-[#050505]">
-      <main className={`mx-auto w-full px-4 pt-5 ${wide ? 'max-w-[960px]' : 'max-w-[660px]'} space-y-5`}>
-        {(title || action) && (
+    <div
+      className={
+        fullScreenChat
+          ? 'flex h-[calc(100dvh-3.5rem)] w-full flex-col overflow-hidden bg-slate-50 pb-16 dark:bg-[#050505]'
+          : 'min-h-[calc(100vh-3.5rem)] bg-slate-50 pb-24 dark:bg-[#050505]'
+      }
+    >
+      <main
+        className={
+          fullScreenChat
+            ? 'flex min-h-0 w-full flex-1 flex-col overflow-hidden'
+            : `mx-auto w-full px-4 pt-5 ${wide ? 'max-w-[960px]' : 'max-w-[660px]'} space-y-5`
+        }
+      >
+        {!fullScreenChat && (title || action) && (
           <header className="flex flex-wrap items-center justify-between gap-3 px-1">
             <div className="min-w-0">
               {title && (
