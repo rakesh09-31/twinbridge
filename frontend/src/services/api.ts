@@ -83,6 +83,35 @@ async function parseJsonOrThrowHtmlError<T>(response: Response, path: string): P
   return (await response.json()) as T;
 }
 
+function describeFetchFailure(endpoint: string, actionLabel: string, err: unknown): ApiError {
+  const reason = err instanceof Error ? err.message : 'Network error';
+  const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+  const corsHint = origin ? ` and CORS allows ${origin}` : '';
+  return new ApiError(
+    `${actionLabel} at ${endpoint} (${reason}). Verify the backend is running, VITE_API_BASE_URL is correct${corsHint}.`,
+  );
+}
+
+async function parseHttpError(response: Response, endpoint: string, fallback401: string): Promise<ApiError> {
+  const ctype = (response.headers.get('content-type') || '').toLowerCase();
+  if (!ctype.includes('application/json')) {
+    return new ApiError(
+      `Unexpected non-JSON response (HTTP ${response.status}) from ${endpoint}. Verify VITE_API_BASE_URL points to the deployed FastAPI backend.`,
+      response.status,
+    );
+  }
+  const fallback =
+    response.status === 401
+      ? fallback401
+      : response.status === 404
+        ? `Endpoint not found (HTTP 404) at ${endpoint}. Check backend routing.`
+        : response.status >= 500
+          ? `Backend server error (HTTP ${response.status}) at ${endpoint}.`
+          : `Request failed (HTTP ${response.status}).`;
+  const detail = await parseErrorDetail(response, fallback);
+  return new ApiError(detail, response.status);
+}
+
 async function parseErrorDetail(response: Response, fallback: string): Promise<string> {
   try {
     const ctype = (response.headers.get('content-type') || '').toLowerCase();
@@ -271,13 +300,11 @@ export async function loginWithIdentifier(
       body: JSON.stringify({ identifier, password }),
     });
   } catch (err) {
-    const reason = err instanceof Error ? err.message : 'Network error';
-    throw new ApiError(`Unable to reach login service: ${reason}`);
+    throw describeFetchFailure(endpoint, 'Unable to reach backend login service', err);
   }
 
   if (!response.ok) {
-    const detail = await parseErrorDetail(response, 'Invalid username/email or password.');
-    throw new ApiError(detail, response.status);
+    throw await parseHttpError(response, endpoint, 'Invalid username/email or password.');
   }
 
   return parseJsonOrThrowHtmlError<LoginApiResponse>(response, '/api/auth/login');

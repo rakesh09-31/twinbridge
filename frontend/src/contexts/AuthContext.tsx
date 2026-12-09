@@ -335,16 +335,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
 
         if (authErr || !authData.user || !authData.session) {
-          const msg = (authErr?.message || '').toLowerCase();
+          const rawMsg = authErr?.message || '';
+          const msg = rawMsg.toLowerCase();
           if (msg.includes('email not confirmed')) {
             throw new Error(
               'This legacy account is awaiting activation in Supabase Auth. Please contact support.',
             );
           }
           if (msg.includes('fetch') || msg.includes('network') || msg.includes('failed to fetch')) {
-            throw new Error('Network error while signing in. Please verify your internet connection.');
+            throw new Error(
+              `Unable to reach Supabase Auth (${env.supabaseUrl}): ${rawMsg || 'Failed to fetch'}. Verify VITE_SUPABASE_URL and network/CORS settings.`,
+            );
           }
-          throw new Error('Invalid username/email or password.');
+          if (msg.includes('invalid login credentials') || msg.includes('invalid')) {
+            throw new Error('Invalid username/email or password.');
+          }
+          throw new Error(rawMsg || 'Invalid username/email or password.');
         }
 
         setProfileLoading(true);
