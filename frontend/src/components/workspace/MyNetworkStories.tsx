@@ -483,10 +483,10 @@ export function MyNetworkStories({
         onMouseMove={handleDragMove}
         onMouseUp={handleDragEnd}
         onMouseLeave={handleDragEnd}
-        className="story-scroll-container flex cursor-grab select-none items-start gap-4 sm:gap-5 active:cursor-grabbing"
+        className="story-scroll-container flex cursor-grab select-none items-start gap-3 sm:gap-4 active:cursor-grabbing"
       >
         {/* 1. First item: ALWAYS the logged-in user's "Your story" */}
-        <div className="flex w-[68px] shrink-0 flex-col items-center text-center sm:w-[74px]">
+        <div className="flex w-[76px] shrink-0 flex-col items-center rounded-2xl p-1.5 text-center transition duration-200 hover:bg-slate-100/80 sm:w-[84px] dark:hover:bg-white/[0.05]">
           <button
             type="button"
             onClick={() => {
@@ -564,7 +564,7 @@ export function MyNetworkStories({
                   openGroup(entry.groupIndex, 0);
                 }}
                 aria-label={`View @${entry.username}'s story`}
-                className="group flex w-[68px] shrink-0 flex-col items-center text-center focus:outline-none sm:w-[74px]"
+                className="group flex w-[76px] shrink-0 flex-col items-center rounded-2xl p-1.5 text-center transition duration-200 hover:bg-slate-100/80 focus:outline-none sm:w-[84px] dark:hover:bg-white/[0.05]"
               >
                 {avatarNode}
                 <span className="mt-2 w-full truncate text-[11px] font-medium text-slate-900 dark:text-zinc-100">
@@ -582,7 +582,7 @@ export function MyNetworkStories({
                 if (dragStateRef.current.moved) e.preventDefault();
               }}
               aria-label={`Open @${entry.username}'s profile`}
-              className="group flex w-[68px] shrink-0 flex-col items-center text-center focus:outline-none sm:w-[74px]"
+              className="group flex w-[76px] shrink-0 flex-col items-center rounded-2xl p-1.5 text-center transition duration-200 hover:bg-slate-100/80 focus:outline-none sm:w-[84px] dark:hover:bg-white/[0.05]"
             >
               {avatarNode}
               <span className="mt-2 w-full truncate text-[11px] font-medium text-slate-600 dark:text-zinc-400">

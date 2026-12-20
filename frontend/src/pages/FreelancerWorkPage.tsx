@@ -238,10 +238,10 @@ export function FreelancerWorkPage() {
             {displayedProjects.map((proj) => (
               <div
                 key={proj.id}
-                className={`rounded-2xl border bg-white p-4 shadow-sm transition dark:bg-[#101010] ${
+                className={`rounded-2xl border bg-white p-4 shadow-sm transition duration-200 dark:bg-[#101010] ${
                   activeDetail?.project.id === proj.id
-                    ? 'border-[#B85CFF] ring-2 ring-[#B85CFF]/20'
-                    : 'border-slate-200 dark:border-[#242424]'
+                    ? 'border-[#B85CFF] bg-purple-500/[0.03] ring-2 ring-[#B85CFF]/20 dark:bg-[#B85CFF]/[0.06]'
+                    : 'border-slate-200 hover:border-[#B85CFF]/60 hover:bg-purple-500/[0.025] hover:shadow-md dark:border-[#242424] dark:hover:bg-[#B85CFF]/[0.05]'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">

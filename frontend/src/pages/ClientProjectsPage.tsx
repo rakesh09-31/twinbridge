@@ -211,7 +211,7 @@ export function ClientProjectsPage() {
             return (
               <article
                 key={proj.id}
-                className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-[#B85CFF]/40 dark:border-[#242424] dark:bg-[#101010]"
+                className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition duration-200 hover:border-[#B85CFF]/60 hover:bg-purple-500/[0.025] hover:shadow-md dark:border-[#242424] dark:bg-[#101010] dark:hover:bg-[#B85CFF]/[0.05]"
               >
                 <div>
                   <div className="flex flex-wrap items-start justify-between gap-2">

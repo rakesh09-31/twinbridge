@@ -381,12 +381,12 @@ export function ClientDashboardPage() {
                 )}
               </div>
             ) : (
-              <div className="divide-y divide-slate-100 overflow-hidden rounded-3xl border border-slate-200 bg-white dark:divide-[#1D1D1D] dark:border-[#242424] dark:bg-[#101010]">
+              <div className="space-y-2.5">
                 {filteredConnections.map((item) => (
                   <Link
                     key={`${item.project_id}:${item.freelancer_id}`}
                     to={`/app/freelancers/${encodeURIComponent(item.username)}`}
-                    className="flex items-center gap-3.5 px-4 py-3.5 transition hover:bg-slate-50 dark:hover:bg-[#151515]"
+                    className="flex items-center gap-3.5 rounded-2xl border border-slate-200 bg-white px-4 py-3.5 shadow-xs transition duration-200 hover:border-[#B85CFF]/55 hover:bg-purple-500/[0.03] hover:shadow-sm dark:border-[#242424] dark:bg-[#101010] dark:hover:bg-[#B85CFF]/[0.06]"
                   >
                     {item.avatar_url ? (
                       <img

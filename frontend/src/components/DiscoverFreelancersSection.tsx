@@ -204,19 +204,25 @@ export function DiscoverFreelancersSection({
                   )}
                 </div>
 
-                <div className="mt-4 flex items-center gap-2 border-t border-slate-100 pt-3 dark:border-[#242424]">
+                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-[#242424]">
                   <Link
                     to={`/app/freelancers/${f.username}`}
                     className="flex-1 rounded-full border border-[#242424] bg-[#151515] px-3 py-1.5 text-center text-xs font-semibold text-white transition hover:border-[#B85CFF]"
                   >
                     View Profile
                   </Link>
+                  <Link
+                    to={`/app/messages?with=${encodeURIComponent(f.username)}`}
+                    className="inline-flex items-center justify-center gap-1 rounded-full border border-[#00C8F5]/50 bg-[#00C8F5]/12 px-3 py-1.5 text-xs font-semibold text-[#00C8F5] transition hover:bg-[#00C8F5]/20"
+                  >
+                    <MessageSquare className="h-3.5 w-3.5" />
+                    Message
+                  </Link>
                   {role === 'client' && (
                     <Link
                       to={`/app/freelancers/${f.username}?action=invite`}
                       className="inline-flex items-center justify-center gap-1 rounded-full bg-[#EC45F5] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:opacity-90"
                     >
-                      <MessageSquare className="h-3.5 w-3.5" />
                       Connect
                     </Link>
                   )}
