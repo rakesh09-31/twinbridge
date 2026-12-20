@@ -27,35 +27,53 @@ def test_root_vercel_json_routes_api_and_spa_cleanly() -> None:
     assert cfg_path.exists()
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
 
-    assert cfg["outputDirectory"] == "frontend/dist"
-    assert "api/index.py" in cfg.get("functions", {})
-    assert "buildCommand" in cfg and "frontend" in cfg["buildCommand"]
+    # Must use explicit builds + routes (never mix with legacy-incompatible rewrites/functions)
+    assert "builds" in cfg and "routes" in cfg
+    assert "rewrites" not in cfg and "functions" not in cfg
 
-    rewrites = cfg.get("rewrites", [])
-    assert len(rewrites) >= 3
-    assert rewrites[0] == {"source": "/api/(.*)", "destination": "/api/index.py"}
-    assert rewrites[1] == {"source": "/api", "destination": "/api/index.py"}
+    builds_by_src = {b["src"]: b for b in cfg["builds"]}
+    assert builds_by_src["api/index.py"]["use"] == "@vercel/python"
+    assert builds_by_src["frontend/package.json"]["use"] == "@vercel/static-build"
+    assert builds_by_src["frontend/package.json"]["config"]["distDir"] == "dist"
 
-    spa_rule = rewrites[2]
-    assert spa_rule["destination"] == "/index.html"
-    spa_pattern = re.compile("^" + spa_rule["source"] + "$")
+    routes = cfg["routes"]
+    assert len(routes) == 4
 
-    # API & asset paths must NEVER match the SPA fallback
-    assert spa_pattern.match("/api") is None
-    assert spa_pattern.match("/api/") is None
-    assert spa_pattern.match("/api/health") is None
-    assert spa_pattern.match("/api/client/connected-freelancers") is None
-    assert spa_pattern.match("/assets/index-abc123.js") is None
+    api_re = re.compile("^" + routes[0]["src"] + "$")
+    assets_re = re.compile("^" + routes[1]["src"] + "$")
+    root_file_re = re.compile("^" + routes[2]["src"] + "$")
+    spa_re = re.compile("^" + routes[3]["src"] + "$")
 
-    # SPA routes MUST match the SPA fallback
-    for route in (
-        "/",
-        "/login",
-        "/client/dashboard",
-        "/freelancer/dashboard",
-        "/projects/123",
-    ):
-        assert spa_pattern.match(route) is not None, f"SPA rule did not match {route}"
+    assert routes[0]["dest"] == "/api/index.py"
+    assert routes[1]["dest"] == "/frontend/assets/$1"
+    assert routes[2]["dest"] == "/frontend/$1"
+    assert routes[3]["dest"] == "/frontend/index.html"
+
+    def resolve(path: str) -> str:
+        for rule, regex in (
+            (routes[0], api_re),
+            (routes[1], assets_re),
+            (routes[2], root_file_re),
+            (routes[3], spa_re),
+        ):
+            if regex.match(path):
+                return rule["dest"]
+        return ""
+
+    # API routes MUST go to FastAPI
+    assert resolve("/api") == "/api/index.py"
+    assert resolve("/api/") == "/api/index.py"
+    assert resolve("/api/health") == "/api/index.py"
+    assert resolve("/api/client/connected-freelancers") == "/api/index.py"
+    assert resolve("/api/does-not-exist") == "/api/index.py"
+
+    # Static assets & root files MUST go to built frontend output
+    assert resolve("/assets/index-abc123.js") == "/frontend/assets/$1"
+    assert resolve("/favicon.ico") == "/frontend/$1"
+
+    # SPA routes MUST go to frontend index.html
+    for route in ("/", "/login", "/client/dashboard", "/freelancer/dashboard", "/projects/example-id"):
+        assert resolve(route) == "/frontend/index.html", f"Unexpected dest for {route}"
 
 
 def test_root_requirements_matches_backend_requirements() -> None:
