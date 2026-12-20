@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     ai_provider: str = "ollama"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
+    gemini_fallback_model: str = ""
     gemini_timeout: float = 90.0
 
     # Phase 5 & 6: Ollama & Optional Audio Transcription

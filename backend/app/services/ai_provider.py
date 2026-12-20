@@ -281,27 +281,51 @@ def _compute_backoff_delay(attempt: int, retry_after: float | None = None) -> fl
     return min(base + jitter, _MAX_BACKOFF_SECONDS)
 
 
+def _extract_safe_upstream_error_info(
+    status_code: int,
+    body_text: str = "",
+    headers: Any | None = None,
+) -> dict[str, str]:
+    """Extract safe upstream Gemini error metadata without logging secrets or prompt text."""
+    info: dict[str, str] = {"http_status": str(status_code)}
+    if headers is not None:
+        for hname in ("retry-after", "x-goog-request-id", "request-id", "x-request-id"):
+            val = headers.get(hname)
+            if val:
+                info[hname] = str(val).strip()[:120]
+    if body_text:
+        try:
+            parsed = json.loads(body_text)
+            err = parsed.get("error") if isinstance(parsed, dict) else None
+            if isinstance(err, dict):
+                if err.get("status"):
+                    info["error_status"] = str(err["status"]).strip()[:64]
+                if err.get("code") is not None:
+                    info["error_code"] = str(err["code"]).strip()[:32]
+                if err.get("message"):
+                    info["error_message"] = str(err["message"]).strip()[:220]
+        except (ValueError, AttributeError):
+            pass
+    return info
+
+
 def _sanitize_http_error(status_code: int, body_text: str = "") -> str:
     """Return a clear, secret-free error message for Gemini HTTP failures."""
     if status_code in (401, 403):
         return f"Gemini API authentication failed (HTTP {status_code}). Check GEMINI_API_KEY."
     if status_code == 404:
         return "Configured Gemini model is unavailable or not found (HTTP 404)."
+    meta = _extract_safe_upstream_error_info(status_code, body_text)
+    upstream_detail = ""
+    if meta.get("error_status") or meta.get("error_message"):
+        parts = [p for p in (meta.get("error_status"), meta.get("error_message")) if p]
+        upstream_detail = f" {' - '.join(parts)[:180]}"
     if status_code == 429:
-        return "Gemini API rate limit or quota exceeded (HTTP 429). Please retry shortly."
+        return f"Gemini API rate limit or quota exceeded (HTTP 429).{upstream_detail or ' Please retry shortly.'}"
     if status_code == 400:
-        detail = ""
-        try:
-            parsed = json.loads(body_text) if body_text else {}
-            msg = ((parsed.get("error") or {}).get("message") or "").strip()
-            if msg:
-                # Never echo back any key-like strings if upstream ever included them
-                detail = f" {msg[:180]}"
-        except (ValueError, AttributeError):
-            detail = ""
-        return f"Gemini API rejected the request (HTTP 400).{detail}"
+        return f"Gemini API rejected the request (HTTP 400).{upstream_detail}"
     if 500 <= status_code < 600:
-        return f"Gemini API is temporarily unavailable (HTTP {status_code})."
+        return f"Gemini API is temporarily unavailable (HTTP {status_code}).{upstream_detail}"
     return f"Gemini API returned HTTP {status_code}."
 
 
@@ -313,6 +337,8 @@ class GeminiProvider:
     def __init__(self, settings: Settings, http_client: httpx.AsyncClient | None = None) -> None:
         self.api_key = settings.gemini_api_key.strip()
         self.model = settings.gemini_model.strip() or DEFAULT_GEMINI_MODEL
+        raw_fallback = str(getattr(settings, "gemini_fallback_model", "") or "").strip()
+        self.fallback_model = raw_fallback if (raw_fallback and raw_fallback != self.model) else ""
         self.timeout_seconds = float(getattr(settings, "gemini_timeout", 90.0) or 90.0)
         self.temperature = float(getattr(settings, "ai_temperature", 0.4))
         self.base_url = GEMINI_API_BASE_URL
@@ -410,23 +436,24 @@ class GeminiProvider:
         if timeout_seconds is None and (os.getenv("VERCEL") or os.getenv("VERCEL_ENV")):
             effective_timeout = min(effective_timeout, 45.0)
         effective_temp = float(temperature if temperature is not None else self.temperature)
-        payload = self._build_payload(
-            system_prompt=system_prompt,
-            messages=messages,
-            temperature=effective_temp,
-            num_predict=num_predict,
-            response_format=response_format,
-            think=think,
-        )
-        url = f"{self.base_url}/models/{self.model}:generateContent"
         started = time.monotonic()
         total_budget = max(effective_timeout, 1.0)
-
+        candidate_models = [self.model] + ([self.fallback_model] if self.fallback_model else [])
         last_err: str | None = None
         timed_out = False
 
-        async def _run_attempts(client: httpx.AsyncClient) -> OllamaResult:
+        async def _run_model(client: httpx.AsyncClient, target_model: str) -> tuple[OllamaResult, int | None]:
             nonlocal last_err, timed_out
+            payload = self._build_payload(
+                system_prompt=system_prompt,
+                messages=messages,
+                temperature=effective_temp,
+                num_predict=num_predict,
+                response_format=response_format,
+                think=think,
+            )
+            url = f"{self.base_url}/models/{target_model}:generateContent"
+            last_status: int | None = None
             for attempt in range(_MAX_GEMINI_RETRIES + 1):
                 elapsed = time.monotonic() - started
                 remaining = total_budget - elapsed
@@ -435,7 +462,7 @@ class GeminiProvider:
                     last_err = f"AI model request timed out after {int(effective_timeout)}s."
                     logger.warning(
                         "Gemini generateContent deadline exhausted (model=%s, elapsed_ms=%d, attempt=%d).",
-                        self.model,
+                        target_model,
                         int(elapsed * 1000),
                         attempt + 1,
                     )
@@ -448,45 +475,42 @@ class GeminiProvider:
                         json=payload,
                         timeout=attempt_timeout,
                     )
+                    last_status = resp.status_code
 
                     if resp.status_code != 200:
                         last_err = _sanitize_http_error(resp.status_code, resp.text)
                         timed_out = False
+                        meta = _extract_safe_upstream_error_info(resp.status_code, resp.text, resp.headers)
                         if resp.status_code in _RETRYABLE_STATUS_CODES and attempt < _MAX_GEMINI_RETRIES:
                             retry_after = _parse_retry_after(resp.headers.get("retry-after"))
                             delay = _compute_backoff_delay(attempt, retry_after)
                             if (time.monotonic() - started) + delay >= total_budget - 1.0:
                                 break
                             logger.warning(
-                                "Gemini generateContent transient HTTP %s (model=%s, attempt=%d/%d, elapsed_ms=%d); retrying in %.2fs.",
-                                resp.status_code,
-                                self.model,
+                                "Gemini generateContent transient error (model=%s, attempt=%d/%d, elapsed_ms=%d, meta=%s); retrying in %.2fs.",
+                                target_model,
                                 attempt + 1,
                                 _MAX_GEMINI_RETRIES + 1,
                                 int((time.monotonic() - started) * 1000),
+                                meta,
                                 delay,
                             )
                             await asyncio.sleep(delay)
                             continue
                         logger.warning(
-                            "Gemini generateContent failed HTTP %s (model=%s, attempt=%d/%d, elapsed_ms=%d).",
-                            resp.status_code,
-                            self.model,
+                            "Gemini generateContent failed (model=%s, attempt=%d/%d, elapsed_ms=%d, meta=%s).",
+                            target_model,
                             attempt + 1,
                             _MAX_GEMINI_RETRIES + 1,
                             int((time.monotonic() - started) * 1000),
+                            meta,
                         )
                         break
 
                     data = resp.json() if resp.content else {}
                     content, block_err = _extract_gemini_text_and_block(data)
                     if block_err:
-                        return OllamaResult(
-                            available=False,
-                            model=self.model,
-                            content="",
-                            error=block_err,
-                        )
+                        return OllamaResult(available=False, model=target_model, content="", error=block_err), last_status
                     content = content.strip()
                     if not content:
                         last_err = "Gemini returned an empty response."
@@ -499,18 +523,18 @@ class GeminiProvider:
                         break
                     logger.info(
                         "Gemini generateContent ok (model=%s, attempt=%d, duration_ms=%d, prompt_chars=%d).",
-                        self.model,
+                        target_model,
                         attempt + 1,
                         int((time.monotonic() - started) * 1000),
                         len(system_prompt or "") + sum(len(str(m.get("content") or "")) for m in messages),
                     )
-                    return OllamaResult(available=True, model=self.model, content=content)
+                    return OllamaResult(available=True, model=target_model, content=content), 200
                 except httpx.TimeoutException:
                     timed_out = True
                     last_err = f"AI model request timed out after {int(effective_timeout)}s."
                     logger.warning(
                         "Gemini generateContent timed out (model=%s, attempt=%d, elapsed_ms=%d).",
-                        self.model,
+                        target_model,
                         attempt + 1,
                         int((time.monotonic() - started) * 1000),
                     )
@@ -525,7 +549,7 @@ class GeminiProvider:
                         logger.warning(
                             "Gemini generateContent %s (model=%s, attempt=%d/%d, elapsed_ms=%d); retrying in %.2fs.",
                             type(exc).__name__,
-                            self.model,
+                            target_model,
                             attempt + 1,
                             _MAX_GEMINI_RETRIES + 1,
                             int((time.monotonic() - started) * 1000),
@@ -535,18 +559,42 @@ class GeminiProvider:
                         continue
                     break
 
-            return OllamaResult(
-                available=False,
-                model=self.model,
-                content="",
-                error=last_err or "Gemini API service is currently unavailable.",
-                timed_out=timed_out,
+            return (
+                OllamaResult(
+                    available=False,
+                    model=target_model,
+                    content="",
+                    error=last_err or "Gemini API service is currently unavailable.",
+                    timed_out=timed_out,
+                ),
+                last_status,
             )
 
+        async def _run_all(client: httpx.AsyncClient) -> OllamaResult:
+            last_res = OllamaResult(available=False, model=self.model, content="", error="Gemini API unavailable.")
+            for idx, target_model in enumerate(candidate_models):
+                res, status_code = await _run_model(client, target_model)
+                last_res = res
+                if res.available:
+                    return res
+                # Only fall back on explicit unavailable/retryable errors (never 400/401/403).
+                if idx == 0 and len(candidate_models) > 1 and (
+                    status_code in (_RETRYABLE_STATUS_CODES | {404}) or status_code is None
+                ):
+                    logger.warning(
+                        "Gemini primary model '%s' unavailable (status=%s); trying configured fallback '%s'.",
+                        self.model,
+                        status_code,
+                        candidate_models[1],
+                    )
+                    continue
+                break
+            return last_res
+
         if self.http_client is not None:
-            return await _run_attempts(self.http_client)
+            return await _run_all(self.http_client)
         async with httpx.AsyncClient(timeout=effective_timeout) as client:
-            return await _run_attempts(client)
+            return await _run_all(client)
 
     async def stream_chat(
         self,
@@ -629,6 +677,7 @@ class GeminiProvider:
 
         async def _stream_with_client(client: httpx.AsyncClient) -> AsyncIterator[str]:
             nonlocal last_stream_err
+            last_status: int | None = None
             for attempt in range(_MAX_GEMINI_RETRIES + 1):
                 elapsed = time.monotonic() - started
                 remaining = total_budget - elapsed
@@ -645,24 +694,35 @@ class GeminiProvider:
                         json=payload,
                         timeout=attempt_timeout,
                     ) as resp:
+                        last_status = resp.status_code
                         if resp.status_code != 200:
                             raw_bytes = await resp.aread()
                             body = raw_bytes.decode("utf-8", errors="ignore")
+                            meta = _extract_safe_upstream_error_info(resp.status_code, body, resp.headers)
                             last_stream_err = _sanitize_http_error(resp.status_code, body)
                             if resp.status_code in _RETRYABLE_STATUS_CODES and attempt < _MAX_GEMINI_RETRIES:
                                 retry_after = _parse_retry_after(resp.headers.get("retry-after"))
                                 retry_delay = _compute_backoff_delay(attempt, retry_after)
+                                logger.warning(
+                                    "Gemini stream transient error (model=%s, attempt=%d/%d, elapsed_ms=%d, meta=%s); retrying in %.2fs.",
+                                    self.model,
+                                    attempt + 1,
+                                    _MAX_GEMINI_RETRIES + 1,
+                                    int((time.monotonic() - started) * 1000),
+                                    meta,
+                                    retry_delay,
+                                )
                             else:
                                 logger.warning(
-                                    "Gemini stream failed HTTP %s (model=%s, attempt=%d/%d, elapsed_ms=%d, prompt_chars=%d).",
-                                    resp.status_code,
+                                    "Gemini stream failed (model=%s, attempt=%d/%d, elapsed_ms=%d, prompt_chars=%d, meta=%s).",
                                     self.model,
                                     attempt + 1,
                                     _MAX_GEMINI_RETRIES + 1,
                                     int((time.monotonic() - started) * 1000),
                                     prompt_chars,
+                                    meta,
                                 )
-                                raise RuntimeError(last_stream_err)
+                                break
                         else:
                             async for piece in _iter_sse(resp):
                                 yielded_any = True
@@ -702,16 +762,33 @@ class GeminiProvider:
                 if retry_delay is not None:
                     if (time.monotonic() - started) + retry_delay >= total_budget - 1.0:
                         break
-                    logger.warning(
-                        "Gemini stream transient error (model=%s, attempt=%d/%d, elapsed_ms=%d); retrying in %.2fs.",
-                        self.model,
-                        attempt + 1,
-                        _MAX_GEMINI_RETRIES + 1,
-                        int((time.monotonic() - started) * 1000),
-                        retry_delay,
-                    )
                     await asyncio.sleep(retry_delay)
                     continue
+
+            # If streaming failed BEFORE any chunk was yielded due to transient/unavailable upstream error,
+            # attempt a single non-streaming generateContent call (and configured fallback_model if set).
+            remaining_after_stream = total_budget - (time.monotonic() - started)
+            if last_status in (_RETRYABLE_STATUS_CODES | {404}) and remaining_after_stream > 2.0:
+                logger.warning(
+                    "Gemini streamGenerateContent unavailable (model=%s, status=%s); attempting non-streaming generateContent fallback (remaining=%.1fs).",
+                    self.model,
+                    last_status,
+                    remaining_after_stream,
+                )
+                fallback_res = await self.chat(
+                    system_prompt=system_prompt,
+                    messages=messages,
+                    timeout_seconds=remaining_after_stream,
+                    temperature=effective_temp,
+                    num_predict=num_predict,
+                    response_format=response_format,
+                    think=think,
+                )
+                if fallback_res.available and fallback_res.content:
+                    yield fallback_res.content
+                    return
+                if fallback_res.error:
+                    last_stream_err = fallback_res.error
 
             raise RuntimeError(last_stream_err or "Gemini API streaming failed.")
 

@@ -514,3 +514,106 @@ async def test_client_ai_twin_two_consecutive_streaming_messages(monkeypatch) ->
     assert "Reply #1 for: Hello" in seen_prompts[1]
     assert seen_prompts[1].count("I prefer minimalist dark blue designs") == 1
     get_settings.cache_clear()
+
+
+@pytest.mark.anyio
+async def test_gemini_upstream_503_error_details_are_preserved_safely(monkeypatch) -> None:
+    async def no_sleep(_d: float) -> None:
+        return None
+
+    monkeypatch.setattr("app.services.ai_provider.asyncio.sleep", no_sleep)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            503,
+            headers={"Retry-After": "2", "x-goog-request-id": "req-abc-123"},
+            json={
+                "error": {
+                    "code": 503,
+                    "status": "UNAVAILABLE",
+                    "message": "This model is currently experiencing high demand. Please try again later.",
+                }
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        res = await GeminiProvider(_make_gemini_settings(gemini_model="gemini-3.8-flash"), http_client=client).chat(
+            system_prompt="s", messages=[{"role": "user", "content": "hi"}]
+        )
+    assert res.available is False
+    assert "503" in (res.error or "")
+    assert "UNAVAILABLE" in (res.error or "")
+    assert "high demand" in (res.error or "").lower()
+    assert "fake-gemini-key-secret-value" not in (res.error or "")
+
+
+@pytest.mark.anyio
+async def test_gemini_stream_falls_back_to_generate_content_on_persistent_503(monkeypatch) -> None:
+    async def no_sleep(_d: float) -> None:
+        return None
+
+    monkeypatch.setattr("app.services.ai_provider.asyncio.sleep", no_sleep)
+    hits: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        hits.append(url)
+        if ":streamGenerateContent" in url:
+            return httpx.Response(503, json={"error": {"status": "UNAVAILABLE", "message": "Stream busy"}})
+        if ":generateContent" in url:
+            return httpx.Response(
+                200,
+                json={"candidates": [{"content": {"parts": [{"text": "Recovered via generateContent"}]}}]},
+            )
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = GeminiProvider(_make_gemini_settings(gemini_model="gemini-3.8-flash"), http_client=client)
+        chunks = [c async for c in provider.stream_chat(system_prompt="s", messages=[{"role": "user", "content": "hi"}])]
+
+    assert "".join(chunks) == "Recovered via generateContent"
+    assert sum(":streamGenerateContent" in u for u in hits) == 3
+    assert sum(":generateContent" in u for u in hits) == 1
+
+
+@pytest.mark.anyio
+async def test_gemini_optional_fallback_model_activates_only_when_configured(monkeypatch) -> None:
+    async def no_sleep(_d: float) -> None:
+        return None
+
+    monkeypatch.setattr("app.services.ai_provider.asyncio.sleep", no_sleep)
+    models_hit: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "gemini-3.8-flash" in url:
+            models_hit.append("gemini-3.8-flash")
+            return httpx.Response(503, json={"error": {"status": "UNAVAILABLE", "message": "High demand"}})
+        if "gemini-2.5-flash" in url:
+            models_hit.append("gemini-2.5-flash")
+            return httpx.Response(
+                200,
+                json={"candidates": [{"content": {"parts": [{"text": "Fallback model succeeded"}]}}]},
+            )
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        # With explicit fallback model configured -> recovers cleanly
+        provider_with_fb = GeminiProvider(
+            _make_gemini_settings(gemini_model="gemini-3.8-flash", gemini_fallback_model="gemini-2.5-flash"),
+            http_client=client,
+        )
+        res = await provider_with_fb.chat(system_prompt="s", messages=[{"role": "user", "content": "hi"}])
+        assert res.available is True
+        assert res.model == "gemini-2.5-flash"
+        assert res.content == "Fallback model succeeded"
+
+        # Without fallback model -> never silently changes primary model
+        models_hit.clear()
+        provider_no_fb = GeminiProvider(
+            _make_gemini_settings(gemini_model="gemini-3.8-flash", gemini_fallback_model=""),
+            http_client=client,
+        )
+        res_no_fb = await provider_no_fb.chat(system_prompt="s", messages=[{"role": "user", "content": "hi"}])
+        assert res_no_fb.available is False
+        assert "gemini-2.5-flash" not in models_hit
