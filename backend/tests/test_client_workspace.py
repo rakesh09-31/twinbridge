@@ -63,6 +63,47 @@ def test_connected_freelancers_requires_client_and_returns_accepted_only() -> No
         app.dependency_overrides.clear()
 
 
+def test_connected_freelancers_rejects_unauthenticated_and_handles_empty_missing_and_db_errors() -> None:
+    app.dependency_overrides.clear()
+    unauth = client.get("/api/client/connected-freelancers")
+    assert unauth.status_code in (401, 403)
+
+    _override_user(CLIENT_ALPHA)
+    app.dependency_overrides[get_settings] = lambda: Settings()
+    try:
+        # Empty projects -> valid empty connections array
+        with patch("app.api.routes.client_workspace.supabase_user_request", new=AsyncMock(return_value=[])):
+            empty_res = client.get("/api/client/connected-freelancers")
+        assert empty_res.status_code == 200
+        assert empty_res.json() == {"connections": []}
+
+        # Missing/deleted freelancer profile -> skipped safely without 500
+        async def missing_profile(method: str, table: str, token: str, settings: Settings, **kwargs: Any):
+            if table == "projects":
+                return [{"id": PROJECT_ID, "title": "Orphan Project", "client_id": "client-a", "status": "open"}]
+            if table == "project_members":
+                return [{"project_id": PROJECT_ID, "user_id": FREELANCER_ID, "invitation_status": "accepted"}]
+            return []
+
+        with patch("app.api.routes.client_workspace.supabase_user_request", side_effect=missing_profile):
+            orphan_res = client.get("/api/client/connected-freelancers")
+        assert orphan_res.status_code == 200
+        assert orphan_res.json() == {"connections": []}
+
+        # Primary Supabase query error -> explicit HTTP error (not swallowed into empty list)
+        from fastapi import HTTPException
+
+        with patch(
+            "app.api.routes.client_workspace.supabase_user_request",
+            new=AsyncMock(side_effect=HTTPException(status_code=502, detail="Supabase unavailable")),
+        ):
+            err_res = client.get("/api/client/connected-freelancers")
+        assert err_res.status_code == 502
+        assert "Supabase unavailable" in err_res.json()["detail"]
+    finally:
+        app.dependency_overrides.clear()
+
+
 def test_client_to_freelancer_ai_enforces_ownership_membership_and_ai_label() -> None:
     _override_user(CLIENT_BETA)
     app.dependency_overrides[get_settings] = lambda: Settings()

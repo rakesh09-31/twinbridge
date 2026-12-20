@@ -112,3 +112,11 @@ def test_unified_entrypoint_exposes_all_core_routes_and_json_404() -> None:
 
         unauth_connected = client.get("/api/client/connected-freelancers")
         assert unauth_connected.status_code in (401, 403)
+
+        # In non-production environments, FastAPI docs/openapi must live under /api/*
+        # so unified Vercel routing forwards them to the backend instead of SPA index.html.
+        if app.docs_url is not None:
+            assert app.docs_url == "/api/docs"
+            assert app.openapi_url == "/api/openapi.json"
+            docs = client.get("/api/docs")
+            assert docs.status_code == 200

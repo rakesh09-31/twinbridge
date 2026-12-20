@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { env } from '../config/env';
 
 interface DemoAccountInfo {
   id: string;
@@ -34,7 +35,7 @@ export function DevDemoAccountsPage() {
     setLoading(true);
     setError('');
     try {
-      const baseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
+      const baseUrl = env.apiBaseUrl.replace(/\/+$/, '');
       const resp = await fetch(`${baseUrl}/api/dev/demo-status`);
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = await resp.json();

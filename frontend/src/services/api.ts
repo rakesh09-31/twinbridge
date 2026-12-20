@@ -76,7 +76,7 @@ async function parseJsonOrThrowHtmlError<T>(response: Response, path: string): P
   const ctype = (response.headers.get('content-type') || '').toLowerCase();
   if (!ctype.includes('application/json')) {
     throw new ApiError(
-      `Unexpected non-JSON response from backend (${path}). Verify VITE_API_BASE_URL points to the deployed FastAPI backend.`,
+      `Unexpected non-JSON response from backend (${path}). Verify the unified /api route is active and returning JSON.`,
       response.status,
     );
   }
@@ -86,28 +86,31 @@ async function parseJsonOrThrowHtmlError<T>(response: Response, path: string): P
 function describeFetchFailure(endpoint: string, actionLabel: string, err: unknown): ApiError {
   const reason = err instanceof Error ? err.message : 'Network error';
   const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
-  const corsHint = origin ? ` and CORS allows ${origin}` : '';
   return new ApiError(
-    `${actionLabel} at ${endpoint} (${reason}). Verify the backend is running, VITE_API_BASE_URL is correct${corsHint}.`,
+    `${actionLabel} at ${endpoint} (${reason}). Check your network connection and verify ${origin || 'the TwinBridge API'} is reachable.`,
   );
+}
+
+function getHttpStatusFallback(status: number, endpoint: string, fallback401: string): string {
+  if (status === 401) return fallback401;
+  if (status === 403) return 'You are not authorized to access this resource.';
+  if (status === 404) return `API endpoint not found (HTTP 404) at ${endpoint}.`;
+  if (status === 502 || status === 504) {
+    return `Backend deployment or upstream service failure (HTTP ${status}) at ${endpoint}.`;
+  }
+  if (status >= 500) return `Server encountered an unexpected error (HTTP ${status}) at ${endpoint}.`;
+  return `Request failed (HTTP ${status}).`;
 }
 
 async function parseHttpError(response: Response, endpoint: string, fallback401: string): Promise<ApiError> {
   const ctype = (response.headers.get('content-type') || '').toLowerCase();
   if (!ctype.includes('application/json')) {
     return new ApiError(
-      `Unexpected non-JSON response (HTTP ${response.status}) from ${endpoint}. Verify VITE_API_BASE_URL points to the deployed FastAPI backend.`,
+      `Unexpected non-JSON response (HTTP ${response.status}) from ${endpoint}. Verify the unified /api route is active and returning JSON.`,
       response.status,
     );
   }
-  const fallback =
-    response.status === 401
-      ? fallback401
-      : response.status === 404
-        ? `Endpoint not found (HTTP 404) at ${endpoint}. Check backend routing.`
-        : response.status >= 500
-          ? `Backend server error (HTTP ${response.status}) at ${endpoint}.`
-          : `Request failed (HTTP ${response.status}).`;
+  const fallback = getHttpStatusFallback(response.status, endpoint, fallback401);
   const detail = await parseErrorDetail(response, fallback);
   return new ApiError(detail, response.status);
 }
@@ -136,25 +139,43 @@ async function authorizedJson<T>(
   accessToken: string,
   options: { method?: string; body?: unknown } = {},
 ): Promise<T> {
+  const cleanToken = typeof accessToken === 'string' ? accessToken.trim() : '';
+  if (!cleanToken || cleanToken === 'undefined' || cleanToken === 'null') {
+    throw new ApiError('Your session has expired. Please log in again.', 401);
+  }
+
   const baseUrl = ensureBackendUrlConfigured(`Request to ${path} failed`);
   const endpoint = `${baseUrl}${path}`;
   let response: Response;
   try {
     response = await fetch(endpoint, {
       method: options.method || 'GET',
+      redirect: 'manual',
       headers: {
         Accept: 'application/json',
-        Authorization: `Bearer ${accessToken}`,
+        Authorization: `Bearer ${cleanToken}`,
         ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       },
       ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
     });
   } catch (err) {
-    throw describeFetchFailure(path, 'Unable to reach backend', err);
+    throw describeFetchFailure(path, 'Unable to connect to the TwinBridge API', err);
+  }
+
+  if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
+    throw new ApiError(
+      `API request to ${path} was redirected before reaching FastAPI. If using a Vercel preview URL, disable Vercel Deployment Protection or open the public production domain.`,
+      response.status || 401,
+    );
   }
 
   if (!response.ok) {
-    const detail = await parseErrorDetail(response, `Request failed (HTTP ${response.status})`);
+    const fallback = getHttpStatusFallback(
+      response.status,
+      path,
+      'Your session has expired. Please log in again.',
+    );
+    const detail = await parseErrorDetail(response, fallback);
     throw new ApiError(detail, response.status);
   }
 

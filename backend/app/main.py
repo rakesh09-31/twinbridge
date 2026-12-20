@@ -68,9 +68,9 @@ def create_app() -> FastAPI:
         version=settings.app_version,
         description="TwinBridge AI — An Autonomous Dual-Agent Platform for Intelligent Client–Freelancer Collaboration",
         lifespan=lifespan,
-        docs_url=None if is_prod else "/docs",
-        redoc_url=None if is_prod else "/redoc",
-        openapi_url=None if is_prod else "/openapi.json",
+        docs_url=None if is_prod else "/api/docs",
+        redoc_url=None if is_prod else "/api/redoc",
+        openapi_url=None if is_prod else "/api/openapi.json",
     )
 
     application.add_middleware(

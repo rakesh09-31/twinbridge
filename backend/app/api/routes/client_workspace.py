@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
+import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -33,6 +34,7 @@ from app.services.project_discovery_service import (
     pick_next_discovery_question,
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/client", tags=["client-workspace"])
 
 
@@ -71,7 +73,8 @@ async def _safe_get(
     try:
         rows = await supabase_user_request("GET", table, token, settings, params=params)
         return rows if isinstance(rows, list) else []
-    except Exception:
+    except Exception as exc:
+        logger.warning("Optional Supabase lookup failed (table=%s, error=%s).", table, type(exc).__name__)
         return []
 
 
@@ -450,12 +453,14 @@ async def list_connected_freelancers(
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     """Return freelancers connected to the authenticated client via accepted project memberships."""
-    projects = await _safe_get(
+    projects_raw = await supabase_user_request(
+        "GET",
         "projects",
         token,
         settings,
-        {"client_id": f"eq.{current_user.id}", "order": "updated_at.desc"},
+        params={"client_id": f"eq.{current_user.id}", "order": "updated_at.desc"},
     )
+    projects = projects_raw if isinstance(projects_raw, list) else []
     if not projects:
         return {"connections": []}
 
@@ -463,16 +468,18 @@ async def list_connected_freelancers(
     pids = list(proj_by_id.keys())
     in_clause = f"in.({','.join(pids)})"
 
-    members = await _safe_get(
+    members_raw = await supabase_user_request(
+        "GET",
         "project_members",
         token,
         settings,
-        {
+        params={
             "project_id": in_clause,
             "invitation_status": "eq.accepted",
             "select": "project_id,user_id,member_role,invitation_status",
         },
     )
+    members = members_raw if isinstance(members_raw, list) else []
     accepted_links = [
         m for m in members if m.get("user_id") and str(m["user_id"]) != current_user.id
     ]
