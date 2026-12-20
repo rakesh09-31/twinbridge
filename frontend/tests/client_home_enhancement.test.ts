@@ -28,10 +28,12 @@ test('ClientDashboardPage has gradient welcome banner, Your Connections heading,
   assert.ok(src.includes('onDeleteStory={handleDeleteStory}'));
 });
 
-test('MyNetworkStories renders single Your Story slot, hidden scrollbar, viewer controls, delete confirmation, and Highlights', () => {
+test('MyNetworkStories renders clean Instagram-style single Your story slot, hidden scrollbar, viewer controls, delete confirmation, and Highlights', () => {
   const src = readSrc('components/workspace/MyNetworkStories.tsx');
   assert.ok(src.includes('story-scroll-container'));
-  assert.ok(src.includes('Your Story'));
+  assert.ok(src.includes('Your story'));
+  assert.equal(src.includes('Suggested to share stories'), false);
+  assert.equal(src.includes('No story yet'), false);
   assert.equal(
     />\s*Add Story\s*</.test(src),
     false,
@@ -44,6 +46,8 @@ test('MyNetworkStories renders single Your Story slot, hidden scrollbar, viewer 
   assert.ok(src.includes("e.key === 'ArrowLeft'"));
   assert.ok(src.includes("e.key === 'Escape'"));
   assert.ok(src.includes('onMouseDown={handleDragStart}'));
+  assert.ok(readSrc('pages/FreelancerDashboardPage.tsx').includes('<MyNetworkStories'));
+  assert.ok(readSrc('pages/ClientDashboardPage.tsx').includes('<MyNetworkStories'));
 });
 
 test('index.css defines hidden scrollbar for story-scroll-container and gradient text highlight', () => {

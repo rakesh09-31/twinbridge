@@ -18,9 +18,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
 import type {
-  ConnectedFreelancerItem,
   NetworkStoryItem,
   StoryHighlightCollection,
 } from '../../types/clientWorkspace';
@@ -46,7 +44,6 @@ interface StoryGroup {
 interface MyNetworkStoriesProps {
   currentUser: CurrentUserStoryProfile;
   stories: NetworkStoryItem[];
-  suggestedMembers?: ConnectedFreelancerItem[];
   highlights?: StoryHighlightCollection[];
   onCreateStory: (caption: string, file: File | null) => Promise<void>;
   onMarkViewed: (storyId: string) => void;
@@ -87,7 +84,6 @@ export function formatRelativeTime(iso?: string | null): string {
 export function MyNetworkStories({
   currentUser,
   stories,
-  suggestedMembers = [],
   highlights = [],
   onCreateStory,
   onMarkViewed,
@@ -188,21 +184,6 @@ export function MyNetworkStories({
     const combined = computedOwn ? [computedOwn, ...others] : others;
     return { ownGroup: computedOwn, otherGroups: others, allGroups: combined };
   }, [currentUser.avatarUrl, currentUser.fullName, currentUser.id, currentUser.username, stories]);
-
-  // Up to 3 unique connected/followed members who have NOT uploaded an active story
-  const suggestions = useMemo(() => {
-    const activeAuthorIds = new Set(allGroups.map((g) => g.authorId));
-    const seen = new Set<string>();
-    const list: ConnectedFreelancerItem[] = [];
-    for (const member of suggestedMembers) {
-      if (!member.freelancer_id || member.freelancer_id === currentUser.id) continue;
-      if (activeAuthorIds.has(member.freelancer_id) || seen.has(member.freelancer_id)) continue;
-      seen.add(member.freelancer_id);
-      list.push(member);
-      if (list.length >= 3) break;
-    }
-    return list;
-  }, [allGroups, currentUser.id, suggestedMembers]);
 
   const activeGroup = activeGroupIdx !== null ? allGroups[activeGroupIdx] ?? null : null;
   const activeStory = activeGroup ? activeGroup.stories[activeStoryIdx] ?? null : null;
@@ -418,32 +399,21 @@ export function MyNetworkStories({
 
   return (
     <section aria-label="My Network" className="space-y-3">
-      <div className="flex items-center justify-between px-1">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
-          MY NETWORK
-        </h2>
-        {ownGroup && (
-          <button
-            type="button"
-            onClick={() => setShowAddModal(true)}
-            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#B85CFF] hover:underline"
-          >
-            <Plus className="h-3.5 w-3.5" /> New Story
-          </button>
-        )}
-      </div>
+      <h2 className="px-1 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+        MY NETWORK
+      </h2>
 
-      {/* Instagram-style horizontal Stories row with hidden scrollbar */}
+      {/* Clean Instagram-style horizontal Stories row with hidden scrollbar */}
       <div
         ref={scrollRef}
         onMouseDown={handleDragStart}
         onMouseMove={handleDragMove}
         onMouseUp={handleDragEnd}
         onMouseLeave={handleDragEnd}
-        className="story-scroll-container flex cursor-grab select-none gap-4 pb-1 active:cursor-grabbing"
+        className="story-scroll-container flex cursor-grab select-none items-start gap-4 pb-1 sm:gap-5 active:cursor-grabbing"
       >
-        {/* 1. First item: ALWAYS the logged-in user's "Your Story" */}
-        <div className="relative flex w-20 shrink-0 flex-col items-center text-center">
+        {/* 1. First item: ALWAYS the logged-in user's "Your story" */}
+        <div className="flex w-20 shrink-0 flex-col items-center text-center sm:w-[90px]">
           <button
             type="button"
             onClick={() => {
@@ -451,14 +421,14 @@ export function MyNetworkStories({
               if (ownGroup) openGroup(0, 0);
               else setShowAddModal(true);
             }}
-            aria-label={ownGroup ? 'View Your Story' : 'Add to Your Story'}
-            className="group relative flex flex-col items-center"
+            aria-label={ownGroup ? 'View Your story' : 'Add to Your story'}
+            className="group relative flex flex-col items-center focus:outline-none"
           >
             <div
               className={`rounded-full p-[2.5px] transition duration-200 group-hover:scale-105 ${
                 ownGroup
                   ? 'bg-gradient-to-tr from-[#A66AFF] via-[#D65CF5] to-[#00C8F5]'
-                  : 'border-2 border-dashed border-[#B85CFF]/70 bg-transparent p-[2px]'
+                  : 'bg-transparent p-0'
               }`}
             >
               {currentUser.avatarUrl ? (
@@ -466,10 +436,20 @@ export function MyNetworkStories({
                   src={currentUser.avatarUrl}
                   alt={currentUser.fullName}
                   draggable={false}
-                  className="h-14 w-14 rounded-full border-2 border-slate-50 object-cover sm:h-16 sm:w-16 dark:border-[#050505]"
+                  className={`h-16 w-16 rounded-full object-cover sm:h-[72px] sm:w-[72px] ${
+                    ownGroup
+                      ? 'border-2 border-slate-50 dark:border-[#050505]'
+                      : 'border-2 border-slate-200 dark:border-[#242424]'
+                  }`}
                 />
               ) : (
-                <div className="tb-hero-gradient flex h-14 w-14 items-center justify-center rounded-full border-2 border-slate-50 text-xs font-bold text-white sm:h-16 sm:w-16 dark:border-[#050505]">
+                <div
+                  className={`tb-hero-gradient flex h-16 w-16 items-center justify-center rounded-full text-sm font-bold text-white sm:h-[72px] sm:w-[72px] ${
+                    ownGroup
+                      ? 'border-2 border-slate-50 dark:border-[#050505]'
+                      : 'border-2 border-slate-200 dark:border-[#242424]'
+                  }`}
+                >
                   {getInitials(currentUser.fullName)}
                 </div>
               )}
@@ -478,19 +458,19 @@ export function MyNetworkStories({
             {!ownGroup && (
               <span
                 aria-hidden="true"
-                className="absolute bottom-0 right-0 flex h-5 w-5 items-center justify-center rounded-full border-2 border-slate-50 bg-[#B85CFF] text-white shadow-sm dark:border-[#050505]"
+                className="absolute bottom-0 right-0 flex h-5 w-5 items-center justify-center rounded-full border-2 border-slate-50 bg-gradient-to-tr from-[#A66AFF] to-[#D65CF5] text-white shadow-sm sm:h-[22px] sm:w-[22px] dark:border-[#050505]"
               >
-                <Plus className="h-3 w-3" strokeWidth={2.5} />
+                <Plus className="h-3 w-3" strokeWidth={2.75} />
               </span>
             )}
           </button>
 
-          <span className="mt-1.5 w-full truncate text-[11px] font-semibold text-slate-900 dark:text-white">
-            Your Story
+          <span className="mt-2 w-full truncate text-[11px] font-medium text-slate-900 sm:text-xs dark:text-zinc-100">
+            Your story
           </span>
         </div>
 
-        {/* 2. Other users with active stories (unseen first, then viewed, grouped by user) */}
+        {/* 2. Other members with active stories (unseen first, then viewed, grouped by user) */}
         {otherGroups.map((grp, idx) => {
           const groupIndex = ownGroup ? idx + 1 : idx;
           return (
@@ -502,73 +482,35 @@ export function MyNetworkStories({
                 openGroup(groupIndex, 0);
               }}
               aria-label={`View @${grp.username}'s story`}
-              className="group flex w-20 shrink-0 flex-col items-center text-center"
+              className="group flex w-20 shrink-0 flex-col items-center text-center focus:outline-none sm:w-[90px]"
             >
               <div
                 className={`rounded-full p-[2.5px] transition duration-200 group-hover:scale-105 ${
                   grp.hasUnseen
-                    ? 'bg-gradient-to-tr from-[#A66AFF] via-[#EC45F5] to-[#00C8F5]'
+                    ? 'bg-gradient-to-tr from-[#A66AFF] via-[#D65CF5] to-[#00C8F5]'
                     : 'bg-slate-300 dark:bg-zinc-600/60'
                 }`}
               >
                 {grp.avatarUrl ? (
                   <img
                     src={grp.avatarUrl}
-                    alt={grp.fullName}
+                    alt={grp.username}
                     draggable={false}
-                    className="h-14 w-14 rounded-full border-2 border-slate-50 object-cover sm:h-16 sm:w-16 dark:border-[#050505]"
+                    className="h-16 w-16 rounded-full border-2 border-slate-50 object-cover sm:h-[72px] sm:w-[72px] dark:border-[#050505]"
                   />
                 ) : (
-                  <div className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-slate-50 bg-slate-200 text-xs font-bold text-slate-800 sm:h-16 sm:w-16 dark:border-[#050505] dark:bg-[#151515] dark:text-white">
+                  <div className="flex h-16 w-16 items-center justify-center rounded-full border-2 border-slate-50 bg-slate-200 text-xs font-bold text-slate-800 sm:h-[72px] sm:w-[72px] dark:border-[#050505] dark:bg-[#151515] dark:text-white">
                     {getInitials(grp.fullName)}
                   </div>
                 )}
               </div>
-              <span className="mt-1.5 w-full truncate text-[11px] font-semibold text-slate-900 dark:text-white">
+              <span className="mt-2 w-full truncate text-[11px] font-medium text-slate-900 sm:text-xs dark:text-zinc-100">
                 @{grp.username}
               </span>
             </button>
           );
         })}
       </div>
-
-      {/* Suggested members without active stories (max 3, links to real profiles) */}
-      {suggestions.length > 0 && (
-        <div className="rounded-2xl border border-dashed border-slate-200 bg-white/70 px-4 py-3 dark:border-[#242424] dark:bg-[#0d0d10]">
-          <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
-            Suggested to share stories
-          </p>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            {suggestions.map((m) => (
-              <Link
-                key={m.freelancer_id}
-                to={`/app/freelancers/${encodeURIComponent(m.username)}`}
-                className="flex items-center gap-2.5 rounded-xl border border-slate-200/80 bg-white px-2.5 py-2 transition hover:border-[#B85CFF]/60 dark:border-[#242424] dark:bg-[#141418]"
-              >
-                {m.avatar_url ? (
-                  <img
-                    src={m.avatar_url}
-                    alt={m.full_name}
-                    className="h-9 w-9 shrink-0 rounded-full object-cover"
-                  />
-                ) : (
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-200 text-[11px] font-bold text-slate-700 dark:bg-[#1f1f24] dark:text-white">
-                    {getInitials(m.full_name)}
-                  </div>
-                )}
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold text-slate-900 dark:text-white">
-                    @{m.username}
-                  </p>
-                  <p className="truncate text-[10px] text-slate-500 dark:text-zinc-400">
-                    {m.primary_skill || 'No story yet'} · No story yet
-                  </p>
-                </div>
-              </Link>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* Add Story Modal */}
       {showAddModal && (

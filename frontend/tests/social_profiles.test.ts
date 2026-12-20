@@ -12,12 +12,12 @@ function readSrc(relPath: string): string {
   return fs.readFileSync(path.join(SRC_DIR, relPath), 'utf8');
 }
 
-test('MyNetworkStories caps suggested members without stories at 3 and links to real profiles', () => {
+test('MyNetworkStories uses clean Instagram-style row without suggested-member cards or fake story labels', () => {
   const src = readSrc('components/workspace/MyNetworkStories.tsx');
-  assert.ok(src.includes('if (list.length >= 3) break;'));
-  assert.ok(src.includes('Suggested to share stories'));
-  assert.ok(src.includes('No story yet'));
-  assert.ok(src.includes('/app/freelancers/${encodeURIComponent(m.username)}'));
+  assert.equal(src.includes('Suggested to share stories'), false);
+  assert.equal(src.includes('No story yet'), false);
+  assert.ok(src.includes('Your story'));
+  assert.ok(src.includes('@{grp.username}'));
 });
 
 test('PublicFreelancerProfilePage renders all 6 creator tabs, Follow/Following stats, posts, and videos', () => {

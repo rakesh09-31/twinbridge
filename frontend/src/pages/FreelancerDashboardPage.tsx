@@ -3,14 +3,26 @@ import { ArrowRight, Loader2, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { PortalLayout } from '../components/PortalLayout';
 import { SocialFeedSection } from '../components/SocialFeedSection';
+import { MyNetworkStories } from '../components/workspace/MyNetworkStories';
 import { useAuth } from '../contexts/AuthContext';
 import {
+  addStoryToHighlight,
+  createNetworkStory,
+  createStoryHighlight,
+  deleteNetworkStory,
   exploreFreelancerProjects,
   fetchFreelancerDashboard,
   fetchFreelancerPortfolio,
   fetchFreelancerSkills,
+  fetchNetworkStories,
+  fetchStoryHighlights,
+  markStoryViewed,
   respondToInvitation,
 } from '../services/api';
+import type {
+  NetworkStoryItem,
+  StoryHighlightCollection,
+} from '../types/clientWorkspace';
 import type {
   ExploreProjectItem,
   FreelancerDashboardResponse,
@@ -25,6 +37,8 @@ export function FreelancerDashboardPage() {
   const [recommended, setRecommended] = useState<ExploreProjectItem[]>([]);
   const [portfolio, setPortfolio] = useState<PortfolioItem[]>([]);
   const [skills, setSkills] = useState<FreelancerSkill[]>([]);
+  const [stories, setStories] = useState<NetworkStoryItem[]>([]);
+  const [highlights, setHighlights] = useState<StoryHighlightCollection[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [respondingId, setRespondingId] = useState<string | null>(null);
@@ -34,16 +48,20 @@ export function FreelancerDashboardPage() {
     setLoading(true);
     setError(null);
     try {
-      const [data, port, sk, explore] = await Promise.all([
+      const [data, port, sk, explore, storyRes, hlRes] = await Promise.all([
         fetchFreelancerDashboard(session.access_token),
         fetchFreelancerPortfolio(session.access_token).catch(() => []),
         fetchFreelancerSkills(session.access_token).catch(() => []),
         exploreFreelancerProjects(session.access_token, {}).catch(() => []),
+        fetchNetworkStories(session.access_token).catch(() => ({ stories: [] })),
+        fetchStoryHighlights(session.access_token).catch(() => ({ highlights: [] })),
       ]);
       setDashboard(data);
       setPortfolio(port);
       setSkills(sk);
       setRecommended(explore.slice(0, 4));
+      setStories(storyRes.stories || []);
+      setHighlights(hlRes.highlights || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load freelancer feed.');
     } finally {
@@ -78,6 +96,44 @@ export function FreelancerDashboardPage() {
     (user?.user_metadata?.primary_skill as string | undefined) ||
     'Creator';
 
+  const accessToken = session?.access_token || '';
+
+  const handleCreateStory = async (caption: string, file: File | null) => {
+    if (!accessToken) return;
+    await createNetworkStory(accessToken, caption, file);
+    const updated = await fetchNetworkStories(accessToken).catch(() => ({ stories: [] }));
+    setStories(updated.stories || []);
+  };
+
+  const handleDeleteStory = async (storyId: string) => {
+    if (!accessToken) return;
+    await deleteNetworkStory(accessToken, storyId);
+    const updated = await fetchNetworkStories(accessToken).catch(() => ({ stories: [] }));
+    setStories(updated.stories || []);
+  };
+
+  const handleAddToHighlight = async (storyId: string, highlightId: string) => {
+    if (!accessToken) return;
+    await addStoryToHighlight(accessToken, highlightId, storyId);
+    const hlRes = await fetchStoryHighlights(accessToken).catch(() => ({ highlights: [] }));
+    setHighlights(hlRes.highlights || []);
+  };
+
+  const handleCreateHighlightWithStory = async (title: string, storyId: string) => {
+    if (!accessToken) return;
+    await createStoryHighlight(accessToken, title, storyId);
+    const hlRes = await fetchStoryHighlights(accessToken).catch(() => ({ highlights: [] }));
+    setHighlights(hlRes.highlights || []);
+  };
+
+  const handleMarkViewed = (storyId: string) => {
+    if (!accessToken) return;
+    setStories((prev) =>
+      prev.map((s) => (s.id === storyId ? { ...s, viewed_by_me: true } : s)),
+    );
+    void markStoryViewed(accessToken, storyId).catch(() => {});
+  };
+
   return (
     <PortalLayout portalRole="freelancer">
       {/* A. Welcome Banner */}
@@ -104,6 +160,23 @@ export function FreelancerDashboardPage() {
           </Link>
         </div>
       </section>
+
+      {/* B. MY NETWORK — Instagram-Style Horizontal Stories Row */}
+      <MyNetworkStories
+        currentUser={{
+          id: user?.id || '',
+          fullName: freelancerName,
+          username,
+          avatarUrl: profile?.avatar_url,
+        }}
+        stories={stories}
+        highlights={highlights}
+        onCreateStory={handleCreateStory}
+        onMarkViewed={handleMarkViewed}
+        onDeleteStory={handleDeleteStory}
+        onAddToHighlight={handleAddToHighlight}
+        onCreateHighlightWithStory={handleCreateHighlightWithStory}
+      />
 
       {error && (
         <div className="rounded-2xl border border-rose-500/40 bg-rose-950/30 px-4 py-3 text-xs font-medium text-rose-200">
