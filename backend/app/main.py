@@ -20,6 +20,7 @@ from app.api.routes.phase11_reports import router as phase11_reports_router
 from app.api.routes.phase9 import router as phase9_router
 from app.api.routes.personal_clone import router as personal_clone_router
 from app.api.routes.solution_discovery import router as solution_discovery_router
+from app.api.routes.social import router as social_router
 from app.api.routes.stories import router as stories_router
 from app.core.config import get_settings, validate_runtime_settings
 from app.services.ai_service import ClientAiTwinService
@@ -96,6 +97,7 @@ def create_app() -> FastAPI:
     application.include_router(dual_agent_router, prefix="/api")
     application.include_router(phase9_router, prefix="/api")
     application.include_router(solution_discovery_router, prefix="/api")
+    application.include_router(social_router, prefix="/api")
     application.include_router(stories_router, prefix="/api")
     if settings.environment.strip().lower() in {"development", "dev", "local"}:
         application.include_router(dev_demo_router, prefix="/api")

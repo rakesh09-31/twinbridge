@@ -2248,3 +2248,160 @@ export async function deleteStoryHighlight(accessToken: string, highlightId: str
     { method: 'DELETE' },
   );
 }
+
+// --- Social Network: Follows, Experience, Posts & Videos ---
+
+export function fetchSocialProfileStats(accessToken: string, userId: string) {
+  return authorizedJson<import('../types/social').SocialProfileStats>(
+    `/api/social/profiles/${encodeURIComponent(userId)}/stats`,
+    accessToken,
+  );
+}
+
+export function followMember(accessToken: string, targetUserId: string) {
+  return authorizedJson<{ following: boolean; target_user_id: string; followers_count: number }>(
+    `/api/social/follow/${encodeURIComponent(targetUserId)}`,
+    accessToken,
+    { method: 'POST' },
+  );
+}
+
+export function unfollowMember(accessToken: string, targetUserId: string) {
+  return authorizedJson<{ following: boolean; target_user_id: string; followers_count: number }>(
+    `/api/social/follow/${encodeURIComponent(targetUserId)}`,
+    accessToken,
+    { method: 'DELETE' },
+  );
+}
+
+export function fetchProfileFollowers(accessToken: string, userId: string) {
+  return authorizedJson<{ users: import('../types/social').FollowUserItem[] }>(
+    `/api/social/profiles/${encodeURIComponent(userId)}/followers`,
+    accessToken,
+  );
+}
+
+export function fetchProfileFollowing(accessToken: string, userId: string) {
+  return authorizedJson<{ users: import('../types/social').FollowUserItem[] }>(
+    `/api/social/profiles/${encodeURIComponent(userId)}/following`,
+    accessToken,
+  );
+}
+
+export function fetchWorkExperience(accessToken: string, userId: string) {
+  return authorizedJson<{ experience: import('../types/social').WorkExperienceItem[] }>(
+    `/api/social/profiles/${encodeURIComponent(userId)}/experience`,
+    accessToken,
+  );
+}
+
+export function createWorkExperience(
+  accessToken: string,
+  payload: {
+    company: string;
+    role_title: string;
+    employment_type?: string;
+    start_date?: string;
+    end_date?: string;
+    is_current?: boolean;
+    responsibilities?: string;
+    achievements?: string;
+    skills?: string[];
+  },
+) {
+  return authorizedJson<{ item: import('../types/social').WorkExperienceItem }>(
+    '/api/social/experience',
+    accessToken,
+    { method: 'POST', body: payload },
+  );
+}
+
+export function deleteWorkExperience(accessToken: string, expId: string) {
+  return authorizedJson<{ deleted: boolean; id: string }>(
+    `/api/social/experience/${encodeURIComponent(expId)}`,
+    accessToken,
+    { method: 'DELETE' },
+  );
+}
+
+export function fetchProfilePosts(accessToken: string, userId: string) {
+  return authorizedJson<{ posts: import('../types/social').SocialPostItem[] }>(
+    `/api/social/profiles/${encodeURIComponent(userId)}/posts`,
+    accessToken,
+  );
+}
+
+export function createSocialPost(
+  accessToken: string,
+  payload: {
+    post_type: 'update' | 'project' | 'achievement' | 'showcase';
+    title?: string;
+    content: string;
+    media_url?: string | null;
+    media_type?: 'text' | 'image' | 'video';
+    related_project_title?: string | null;
+  },
+) {
+  return authorizedJson<{ post: import('../types/social').SocialPostItem }>(
+    '/api/social/posts',
+    accessToken,
+    { method: 'POST', body: payload },
+  );
+}
+
+export function deleteSocialPost(accessToken: string, postId: string) {
+  return authorizedJson<{ deleted: boolean; id: string }>(
+    `/api/social/posts/${encodeURIComponent(postId)}`,
+    accessToken,
+    { method: 'DELETE' },
+  );
+}
+
+export function togglePostLike(accessToken: string, postId: string) {
+  return authorizedJson<{ liked: boolean; likes_count: number }>(
+    `/api/social/posts/${encodeURIComponent(postId)}/like`,
+    accessToken,
+    { method: 'POST' },
+  );
+}
+
+export function addPostComment(accessToken: string, postId: string, content: string) {
+  return authorizedJson<{ comment: import('../types/social').SocialPostComment }>(
+    `/api/social/posts/${encodeURIComponent(postId)}/comments`,
+    accessToken,
+    { method: 'POST', body: { content } },
+  );
+}
+
+export function fetchProfileVideos(accessToken: string, userId: string) {
+  return authorizedJson<{ videos: import('../types/social').FreelancerVideoItem[] }>(
+    `/api/social/profiles/${encodeURIComponent(userId)}/videos`,
+    accessToken,
+  );
+}
+
+export function createProfileVideo(
+  accessToken: string,
+  payload: {
+    title: string;
+    description?: string;
+    category?: string;
+    video_url: string;
+    thumbnail_url?: string | null;
+    duration_seconds?: number | null;
+  },
+) {
+  return authorizedJson<{ video: import('../types/social').FreelancerVideoItem }>(
+    '/api/social/videos',
+    accessToken,
+    { method: 'POST', body: payload },
+  );
+}
+
+export function deleteProfileVideo(accessToken: string, videoId: string) {
+  return authorizedJson<{ deleted: boolean; id: string }>(
+    `/api/social/videos/${encodeURIComponent(videoId)}`,
+    accessToken,
+    { method: 'DELETE' },
+  );
+}

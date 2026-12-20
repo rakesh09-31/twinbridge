@@ -275,6 +275,7 @@ export function ClientDashboardPage() {
               avatarUrl: profile?.avatar_url,
             }}
             stories={stories}
+            suggestedMembers={connections}
             highlights={highlights}
             onCreateStory={handleCreateStory}
             onMarkViewed={handleMarkViewed}
