@@ -1,28 +1,34 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ChangeEvent,
   type KeyboardEvent,
 } from 'react';
 import {
+  ArrowDown,
   Bot,
   Brain,
   Check,
   Copy,
   Loader2,
   MoreVertical,
+  PanelLeft,
   Paperclip,
   Pause,
   Play,
   RefreshCw,
+  Search,
   Send,
   Sparkles,
   Square,
   SquarePen,
   Trash2,
+  X,
 } from 'lucide-react';
 import { MarkdownMessage } from '../chat/MarkdownMessage';
+import { formatRelativeTime } from '../workspace/MyNetworkStories';
 
 export interface TwinChatBubble {
   id: string;
@@ -112,13 +118,45 @@ export function PersonalTwinChatShell({
   const [input, setInput] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [chatSearch, setChatSearch] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const stickToBottomRef = useRef(true);
   const endRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
+  const filteredConversations = useMemo(() => {
+    const list = recentConversations ?? [];
+    const q = chatSearch.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((c) => (c.title || '').toLowerCase().includes(q));
+  }, [chatSearch, recentConversations]);
+
+  const hasSidebar = Boolean(recentConversations && onSelectConversation);
+
+  const handleViewportScroll = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distanceFromBottom < 120;
+    stickToBottomRef.current = nearBottom;
+    setShowScrollBottom(!nearBottom && messages.length > 0);
+  };
+
+  const scrollToLatest = () => {
+    stickToBottomRef.current = true;
+    setShowScrollBottom(false);
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    if (stickToBottomRef.current) {
+      endRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
   }, [messages.length, sending, messages[messages.length - 1]?.content]);
 
   useEffect(() => {
@@ -172,14 +210,143 @@ export function PersonalTwinChatShell({
     }
   };
 
+  const renderSidebarContent = () => (
+    <div className="flex h-full flex-col bg-white dark:bg-[#0A0C12]">
+      <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 px-3.5 py-3 dark:border-[#1E222D]">
+        <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+          Recent Chats
+        </span>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              setSidebarOpen(false);
+              void onNewChat();
+            }}
+            disabled={sending}
+            className="inline-flex items-center gap-1 rounded-lg bg-[#B85CFF]/15 px-2.5 py-1 text-[11px] font-semibold text-[#B85CFF] transition hover:bg-[#B85CFF]/25 disabled:opacity-50"
+          >
+            <SquarePen className="h-3 w-3" /> New
+          </button>
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            aria-label="Close recent chats"
+            className="rounded-lg p-1 text-slate-400 hover:text-slate-700 lg:hidden dark:hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      <div className="px-3 py-2.5">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={chatSearch}
+            onChange={(e) => setChatSearch(e.target.value)}
+            placeholder="Search chats..."
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#B85CFF] focus:outline-none dark:border-[#242424] dark:bg-[#12151E] dark:text-zinc-100 dark:placeholder:text-zinc-500"
+          />
+        </div>
+      </div>
+
+      <div className="chat-scroll-hidden min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-3">
+        {filteredConversations.length === 0 ? (
+          <p className="px-2 py-6 text-center text-[11px] text-slate-400 dark:text-zinc-500">
+            {chatSearch.trim() ? 'No matching conversations.' : 'No saved chats yet.'}
+          </p>
+        ) : (
+          filteredConversations.map((c) => {
+            const isSelected = activeConversationId === c.id;
+            return (
+              <div
+                key={c.id}
+                className={`group flex items-center gap-1 rounded-xl px-2 py-1.5 transition ${
+                  isSelected
+                    ? 'bg-[#B85CFF]/15 text-[#B85CFF]'
+                    : 'text-slate-700 hover:bg-slate-100 dark:text-zinc-300 dark:hover:bg-white/5'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSidebarOpen(false);
+                    void onSelectConversation?.(c.id);
+                  }}
+                  className="min-w-0 flex-1 text-left"
+                >
+                  <p className={`truncate text-xs ${isSelected ? 'font-semibold' : 'font-medium'}`}>
+                    {c.title || 'Untitled conversation'}
+                  </p>
+                  {c.updated_at && (
+                    <p className="text-[10px] text-slate-400 dark:text-zinc-500">
+                      {formatRelativeTime(c.updated_at)}
+                    </p>
+                  )}
+                </button>
+                {onDeleteConversation && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteId(c.id)}
+                    title="Delete chat"
+                    aria-label={`Delete ${c.title}`}
+                    className="rounded-lg p-1 text-slate-400 opacity-60 transition hover:bg-rose-500/10 hover:text-rose-500 group-hover:opacity-100"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+
   return (
-    <div className="flex h-full min-h-0 w-full flex-col bg-slate-50 dark:bg-[#050505]">
-      {/* Minimal Chatbot Header */}
-      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200/80 bg-white/95 px-4 py-2.5 backdrop-blur sm:px-6 dark:border-[#1E222D] dark:bg-[#0A0C12]/95">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="tb-hero-gradient flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white shadow-sm">
-            <Bot className="h-4 w-4" />
+    <div className="flex h-full min-h-0 w-full bg-slate-50 dark:bg-[#050505]">
+      {/* Desktop Recent Chats Sidebar */}
+      {hasSidebar && (
+        <aside className="hidden h-full w-64 shrink-0 border-r border-slate-200/80 lg:block xl:w-72 dark:border-[#1E222D]">
+          {renderSidebarContent()}
+        </aside>
+      )}
+
+      {/* Mobile Recent Chats Slide-Out Drawer */}
+      {hasSidebar && sidebarOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div className="h-full w-72 max-w-[85vw] border-r border-slate-200 shadow-2xl dark:border-[#242424]">
+            {renderSidebarContent()}
           </div>
+          <button
+            type="button"
+            aria-label="Close drawer backdrop"
+            onClick={() => setSidebarOpen(false)}
+            className="flex-1 bg-black/60 backdrop-blur-[1px]"
+          />
+        </div>
+      )}
+
+      {/* Right Main Chat Column */}
+      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-slate-50 dark:bg-[#050505]">
+        {/* Minimal Chatbot Header */}
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200/80 bg-white/95 px-4 py-2.5 backdrop-blur sm:px-6 dark:border-[#1E222D] dark:bg-[#0A0C12]/95">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+            {hasSidebar && (
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(true)}
+                aria-label="Open recent chats"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 lg:hidden dark:border-[#242424] dark:bg-[#12151E] dark:text-zinc-300"
+              >
+                <PanelLeft className="h-4 w-4" />
+              </button>
+            )}
+            <div className="tb-hero-gradient flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white shadow-sm">
+              <Bot className="h-4 w-4" />
+            </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h1 className="truncate text-sm font-bold text-slate-900 sm:text-base dark:text-white">
@@ -407,8 +574,13 @@ export function PersonalTwinChatShell({
         </div>
       )}
 
-      {/* Independent Scrollable Conversation Viewport */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      {/* Independent Scrollable Conversation Viewport (Hidden Scrollbar) */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={scrollContainerRef}
+          onScroll={handleViewportScroll}
+          className="chat-scroll-hidden min-h-0 flex-1 overflow-y-auto"
+        >
         <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-3 py-5 sm:px-6">
           {loading ? (
             <div className="m-auto flex items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
@@ -529,6 +701,18 @@ export function PersonalTwinChatShell({
             </div>
           )}
         </div>
+        </div>
+
+        {showScrollBottom && (
+          <button
+            type="button"
+            onClick={scrollToLatest}
+            aria-label="Scroll to latest message"
+            className="absolute bottom-3 left-1/2 z-20 inline-flex -translate-x-1/2 items-center gap-1 rounded-full border border-slate-200 bg-white/95 px-3 py-1.5 text-[11px] font-semibold text-slate-700 shadow-lg backdrop-blur transition hover:border-[#B85CFF] hover:text-[#B85CFF] dark:border-[#2A2A2A] dark:bg-[#12151E]/95 dark:text-zinc-200"
+          >
+            <ArrowDown className="h-3.5 w-3.5" /> Latest
+          </button>
+        )}
       </div>
 
       {/* Fixed Bottom Composer */}
@@ -597,6 +781,43 @@ export function PersonalTwinChatShell({
           </p>
         </div>
       </footer>
+      </div>
+
+      {/* Delete Conversation Confirmation Dialog */}
+      {confirmDeleteId && onDeleteConversation && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4 backdrop-blur-[1px]"
+        >
+          <div className="w-full max-w-xs space-y-3 rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-2xl dark:border-[#2A2A2A] dark:bg-[#12151E] dark:text-white">
+            <h3 className="text-sm font-bold">Delete conversation?</h3>
+            <p className="text-xs text-slate-500 dark:text-zinc-400">
+              This removes the chat history only. Your long-term AI memories remain safe.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteId(null)}
+                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs dark:border-[#2A2A2A]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = confirmDeleteId;
+                  setConfirmDeleteId(null);
+                  void onDeleteConversation(id);
+                }}
+                className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

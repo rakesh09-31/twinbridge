@@ -51,6 +51,15 @@
   display: none;
 }
 
+.chat-scroll-hidden {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.chat-scroll-hidden::-webkit-scrollbar {
+  display: none;
+}
+
 /* Startup Splash Screen & Three-Dot Loading Animation */
 @keyframes tb-splash-logo-in {
   0% {
