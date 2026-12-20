@@ -2156,3 +2156,95 @@ export async function markStoryViewed(accessToken: string, storyId: string) {
     { method: 'POST' },
   );
 }
+
+export async function deleteNetworkStory(accessToken: string, storyId: string) {
+  return authorizedJson<{ deleted: boolean; story_id: string }>(
+    `/api/stories/${encodeURIComponent(storyId)}`,
+    accessToken,
+    { method: 'DELETE' },
+  );
+}
+
+export async function fetchStoryHighlights(accessToken: string) {
+  return authorizedJson<{
+    highlights: import('../types/clientWorkspace').StoryHighlightCollection[];
+  }>('/api/stories/highlights', accessToken);
+}
+
+export async function createStoryHighlight(
+  accessToken: string,
+  title: string,
+  storyId?: string | null,
+) {
+  const cleanToken = typeof accessToken === 'string' ? accessToken.trim() : '';
+  if (!cleanToken || cleanToken === 'undefined' || cleanToken === 'null') {
+    throw new ApiError('Your session has expired. Please log in again.', 401);
+  }
+  const baseUrl = ensureBackendUrlConfigured('Highlight creation unavailable');
+  const formData = new FormData();
+  formData.append('title', title);
+  if (storyId) formData.append('story_id', storyId);
+  const resp = await fetch(`${baseUrl}/api/stories/highlights`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { Authorization: `Bearer ${cleanToken}` },
+    body: formData,
+  });
+  if (!resp.ok) {
+    const detail = await parseErrorDetail(resp, `Failed to create highlight (${resp.status}).`);
+    throw new ApiError(detail, resp.status);
+  }
+  return parseJsonOrThrowHtmlError<{
+    highlight: import('../types/clientWorkspace').StoryHighlightCollection;
+  }>(resp, '/api/stories/highlights');
+}
+
+export async function addStoryToHighlight(
+  accessToken: string,
+  highlightId: string,
+  storyId: string,
+) {
+  const cleanToken = typeof accessToken === 'string' ? accessToken.trim() : '';
+  if (!cleanToken || cleanToken === 'undefined' || cleanToken === 'null') {
+    throw new ApiError('Your session has expired. Please log in again.', 401);
+  }
+  const baseUrl = ensureBackendUrlConfigured('Highlight update unavailable');
+  const formData = new FormData();
+  formData.append('story_id', storyId);
+  const resp = await fetch(
+    `${baseUrl}/api/stories/highlights/${encodeURIComponent(highlightId)}/items`,
+    {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { Authorization: `Bearer ${cleanToken}` },
+      body: formData,
+    },
+  );
+  if (!resp.ok) {
+    const detail = await parseErrorDetail(resp, `Failed to add story to highlight (${resp.status}).`);
+    throw new ApiError(detail, resp.status);
+  }
+  return parseJsonOrThrowHtmlError<{
+    item: import('../types/clientWorkspace').StoryHighlightItem;
+  }>(resp, `/api/stories/highlights/${highlightId}/items`);
+}
+
+export async function removeStoryFromHighlight(
+  accessToken: string,
+  highlightId: string,
+  itemId: string,
+) {
+  return authorizedJson<{ deleted: boolean; item_id: string }>(
+    `/api/stories/highlights/${encodeURIComponent(highlightId)}/items/${encodeURIComponent(itemId)}`,
+    accessToken,
+    { method: 'DELETE' },
+  );
+}
+
+export async function deleteStoryHighlight(accessToken: string, highlightId: string) {
+  return authorizedJson<{ deleted: boolean; highlight_id: string }>(
+    `/api/stories/highlights/${encodeURIComponent(highlightId)}`,
+    accessToken,
+    { method: 'DELETE' },
+  );
+}

@@ -104,6 +104,59 @@ def test_connected_freelancers_rejects_unauthenticated_and_handles_empty_missing
         app.dependency_overrides.clear()
 
 
+def test_connected_freelancers_sorts_real_messages_before_no_message_projects() -> None:
+    _override_user(CLIENT_ALPHA)
+    app.dependency_overrides[get_settings] = lambda: Settings()
+
+    proj_recent_msg = "11111111-1111-1111-1111-111111111101"
+    proj_older_msg = "11111111-1111-1111-1111-111111111102"
+    proj_no_msg_new = "11111111-1111-1111-1111-111111111103"
+    f1 = "22222222-2222-2222-2222-222222222201"
+    f2 = "22222222-2222-2222-2222-222222222202"
+    f3 = "22222222-2222-2222-2222-222222222203"
+
+    async def fake_supabase(method: str, table: str, token: str, settings: Settings, **kwargs: Any):
+        if table == "projects":
+            return [
+                {"id": proj_no_msg_new, "title": "New No Chat", "client_id": "client-a", "updated_at": "2026-12-20T12:00:00Z"},
+                {"id": proj_older_msg, "title": "Older Chat", "client_id": "client-a", "updated_at": "2026-12-10T10:00:00Z"},
+                {"id": proj_recent_msg, "title": "Recent Chat", "client_id": "client-a", "updated_at": "2026-12-15T10:00:00Z"},
+            ]
+        if table == "project_members":
+            return [
+                {"project_id": proj_no_msg_new, "user_id": f3, "invitation_status": "accepted"},
+                {"project_id": proj_older_msg, "user_id": f2, "invitation_status": "accepted"},
+                {"project_id": proj_recent_msg, "user_id": f1, "invitation_status": "accepted"},
+            ]
+        if table == "profiles":
+            return [
+                {"id": f1, "full_name": "Shreya", "username": "shreya"},
+                {"id": f2, "full_name": "Diya", "username": "diya"},
+                {"id": f3, "full_name": "Siddharth", "username": "siddharth"},
+            ]
+        if table == "conversations":
+            return [
+                {"id": "c-1", "project_id": proj_recent_msg, "updated_at": "2026-12-19T22:05:00Z"},
+                {"id": "c-2", "project_id": proj_older_msg, "updated_at": "2026-12-19T20:30:00Z"},
+            ]
+        if table == "messages":
+            return [
+                {"id": "m-1", "conversation_id": "c-1", "sender_id": f1, "content": "Latest!", "created_at": "2026-12-19T22:05:00Z", "is_read": False},
+                {"id": "m-2", "conversation_id": "c-2", "sender_id": f2, "content": "Earlier", "created_at": "2026-12-19T20:30:00Z", "is_read": True},
+            ]
+        return []
+
+    try:
+        with patch("app.api.routes.client_workspace.supabase_user_request", side_effect=fake_supabase):
+            res = client.get("/api/client/connected-freelancers")
+        assert res.status_code == 200
+        usernames = [c["username"] for c in res.json()["connections"]]
+        assert usernames == ["shreya", "diya", "siddharth"]
+        assert [c["has_messages"] for c in res.json()["connections"]] == [True, True, False]
+    finally:
+        app.dependency_overrides.clear()
+
+
 def test_client_to_freelancer_ai_enforces_ownership_membership_and_ai_label() -> None:
     _override_user(CLIENT_BETA)
     app.dependency_overrides[get_settings] = lambda: Settings()

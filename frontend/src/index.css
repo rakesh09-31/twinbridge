@@ -27,6 +27,30 @@
   background: linear-gradient(135deg, #B85CFF, #EC45F5, #00C8F5);
 }
 
+.tb-gradient-text {
+  background: linear-gradient(110deg, #A66AFF 0%, #D65CF5 52%, #00C8F5 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.tb-welcome-glow {
+  filter: drop-shadow(0 0 14px rgba(184, 92, 255, 0.35));
+}
+
+.story-scroll-container {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+}
+
+.story-scroll-container::-webkit-scrollbar {
+  display: none;
+}
+
 /* Startup Splash Screen & Three-Dot Loading Animation */
 @keyframes tb-splash-logo-in {
   0% {

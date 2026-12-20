@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const SRC_DIR = path.resolve(__dirname, '..', 'src');
+
+function readSrc(relPath: string): string {
+  return fs.readFileSync(path.join(SRC_DIR, relPath), 'utf8');
+}
+
+test('ClientDashboardPage has gradient welcome banner, Your Connections heading, no repeated Connected badge, and realtime sorting', () => {
+  const src = readSrc('pages/ClientDashboardPage.tsx');
+  assert.ok(src.includes('tb-gradient-text'));
+  assert.ok(src.includes('Your Connections ({connections.length})'));
+  assert.ok(
+    src.includes(
+      'People in your professional network. Connect, explore profiles and continue conversations.',
+    ),
+  );
+  assert.equal(src.includes('Connected Freelancers ('), false);
+  assert.equal(src.includes('<CheckCircle2 className="h-3 w-3" /> Connected'), false);
+  assert.ok(src.includes('sortByRecentChat'));
+  assert.ok(src.includes("table: 'messages'"));
+  assert.ok(src.includes('onDeleteStory={handleDeleteStory}'));
+});
+
+test('MyNetworkStories renders single Your Story slot, hidden scrollbar, viewer controls, delete confirmation, and Highlights', () => {
+  const src = readSrc('components/workspace/MyNetworkStories.tsx');
+  assert.ok(src.includes('story-scroll-container'));
+  assert.ok(src.includes('Your Story'));
+  assert.equal(
+    />\s*Add Story\s*</.test(src),
+    false,
+    'Should not render duplicate separate Add Story label',
+  );
+  assert.ok(src.includes('Delete Story'));
+  assert.ok(src.includes('Add to Highlights'));
+  assert.ok(src.includes('Share Story'));
+  assert.ok(src.includes("e.key === 'ArrowRight'"));
+  assert.ok(src.includes("e.key === 'ArrowLeft'"));
+  assert.ok(src.includes("e.key === 'Escape'"));
+  assert.ok(src.includes('onMouseDown={handleDragStart}'));
+});
+
+test('index.css defines hidden scrollbar for story-scroll-container and gradient text highlight', () => {
+  const css = readSrc('index.css');
+  assert.ok(css.includes('.story-scroll-container'));
+  assert.ok(css.includes('scrollbar-width: none'));
+  assert.ok(css.includes('.story-scroll-container::-webkit-scrollbar'));
+  assert.ok(css.includes('.tb-gradient-text'));
+});

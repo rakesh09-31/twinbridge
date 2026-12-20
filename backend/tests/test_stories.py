@@ -64,3 +64,54 @@ def test_network_stories_list_create_and_view() -> None:
             assert view_res.json()["viewed"] is True
     finally:
         app.dependency_overrides.clear()
+
+
+def test_delete_story_enforces_ownership_and_highlights_crud() -> None:
+    highlight_id = "55555555-5555-5555-5555-555555555555"
+    item_id = "66666666-6666-6666-6666-666666666666"
+    other_user = AuthenticatedUser(id="client-b", username="client_b", email="cb@example.com", role="client")
+
+    async def fake_supabase(method: str, table: str, token: str, settings: Settings, **kwargs: Any):
+        if method == "GET" and table == "network_stories":
+            return [{"id": STORY_ID, "author_id": "client-a", "caption": "My story", "media_path": None, "media_type": "text"}]
+        if method == "DELETE" and table == "network_stories":
+            return []
+        if method == "GET" and table == "story_highlights":
+            return [{"id": highlight_id, "owner_id": "client-a", "title": "Launches", "created_at": "2026-12-06T00:00:00Z", "updated_at": "2026-12-06T00:00:00Z"}]
+        if method == "GET" and table == "story_highlight_items":
+            return [{"id": item_id, "highlight_id": highlight_id, "caption": "Saved", "media_type": "text", "original_created_at": "2026-12-06T00:00:00Z"}]
+        if method == "POST" and table == "story_highlights":
+            return [{"id": highlight_id, **kwargs["json_body"]}]
+        if method == "POST" and table == "story_highlight_items":
+            return [{"id": item_id, **kwargs["json_body"]}]
+        return []
+
+    try:
+        # Non-owner cannot delete another user's story
+        _override_user(other_user)
+        app.dependency_overrides[get_settings] = lambda: Settings()
+        with patch("app.api.routes.stories.supabase_user_request", side_effect=fake_supabase):
+            forbidden = client.delete(f"/api/stories/{STORY_ID}")
+            assert forbidden.status_code == 403
+
+        # Owner can delete own story and manage Highlights
+        _override_user(CLIENT_ALPHA)
+        with patch("app.api.routes.stories.supabase_user_request", side_effect=fake_supabase):
+            deleted = client.delete(f"/api/stories/{STORY_ID}")
+            assert deleted.status_code == 200
+            assert deleted.json()["deleted"] is True
+
+            hl_list = client.get("/api/stories/highlights")
+            assert hl_list.status_code == 200
+            assert hl_list.json()["highlights"][0]["title"] == "Launches"
+
+            hl_create = client.post("/api/stories/highlights", data={"title": "Launches", "story_id": STORY_ID})
+            assert hl_create.status_code == 201
+
+            rm_item = client.delete(f"/api/stories/highlights/{highlight_id}/items/{item_id}")
+            assert rm_item.status_code == 200
+
+            del_hl = client.delete(f"/api/stories/highlights/{highlight_id}")
+            assert del_hl.status_code == 200
+    finally:
+        app.dependency_overrides.clear()

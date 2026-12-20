@@ -588,13 +588,21 @@ async def list_connected_freelancers(
                 "project_status": proj.get("status") or "open",
                 "connection_status": "connected",
                 "conversation_id": cid,
+                "has_messages": bool(last_msg),
                 "last_message_preview": str((last_msg or {}).get("content") or "")[:120],
                 "last_message_at": last_activity,
                 "unread_count": unread_by_conv.get(cid, 0) if cid else 0,
             }
         )
 
-    connections.sort(key=lambda item: item.get("last_message_at") or "", reverse=True)
+    # Sort strictly: connections with actual messages first (by latest message timestamp desc),
+    # then connections without messages (by fallback conversation/project timestamp desc),
+    # with a deterministic tie-breaker on username + project_id.
+    connections.sort(key=lambda item: (item.get("username") or "", item.get("project_id") or ""))
+    connections.sort(
+        key=lambda item: (1 if item.get("has_messages") else 0, item.get("last_message_at") or ""),
+        reverse=True,
+    )
     return {"connections": connections}
 
 

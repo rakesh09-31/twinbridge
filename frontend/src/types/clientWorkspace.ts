@@ -10,6 +10,7 @@ export interface ConnectedFreelancerItem {
   project_status: string;
   connection_status: 'connected' | 'offline';
   conversation_id: string | null;
+  has_messages?: boolean;
   last_message_preview: string;
   last_message_at: string;
   unread_count: number;
@@ -113,4 +114,26 @@ export interface NetworkStoryItem {
     avatar_url?: string | null;
     primary_skill?: string;
   };
+}
+
+export interface StoryHighlightItem {
+  id: string;
+  highlight_id: string;
+  story_id?: string | null;
+  caption: string;
+  media_path?: string | null;
+  media_type: 'text' | 'image' | 'video';
+  media_url?: string | null;
+  original_created_at: string;
+  created_at: string;
+}
+
+export interface StoryHighlightCollection {
+  id: string;
+  owner_id: string;
+  title: string;
+  cover_url?: string | null;
+  created_at: string;
+  updated_at: string;
+  items: StoryHighlightItem[];
 }
