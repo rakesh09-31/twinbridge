@@ -1142,13 +1142,14 @@ async def stream_chat_with_client_ai_twin(
         memories=memories, discovery_state=discovery_state, owner_role="client"
     )
     asked_qs = [str(q) for q in (discovery_state.get("asked_questions") or [])[-8:]]
-    next_cat = (progress["missing_categories"] or ["personal_interests"])[0]
+    next_cat = (progress["missing_categories"] or ["design_preferences"])[0]
     disc_hint = (
         f"Personal discovery is ACTIVE (next focus category: {next_cat}). "
         f"Previous question: {discovery_state.get('last_question_text') or 'None'}. "
         f"Already asked questions (DO NOT repeat these): {'; '.join(asked_qs) or 'None'}. "
-        "First answer directly. If the client shared a preference/style/goal, briefly note 'I'll remember that...' naturally "
-        "without dumping IDs or stats, then end with ONE relevant adaptive question about an unlearned area."
+        "First answer directly. If the client shared a preference, like, dislike, or goal (e.g. colours, design style, UI/UX, useful features, communication style, or project requirements), "
+        "briefly acknowledge it naturally (e.g. 'I'll remember that...') and follow up directly on THAT topic rather than switching abruptly. "
+        "Never force unrelated hobby or weekend questions. End with ONE relevant, concise question about an unlearned application/design/project preference."
         if discovery_state.get("status") == "active"
         else f"Personal discovery is {str(discovery_state.get('status') or 'stopped').upper()}. Do NOT ask discovery interview questions."
     )

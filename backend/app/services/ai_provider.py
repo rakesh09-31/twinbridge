@@ -309,17 +309,24 @@ def _extract_safe_upstream_error_info(
     return info
 
 
+def _make_httpx_timeout(total_seconds: float) -> httpx.Timeout:
+    """Build explicit connect/read/write/pool timeouts so TCP stalls fail fast."""
+    read_s = max(1.0, float(total_seconds))
+    short_s = min(10.0, read_s)
+    return httpx.Timeout(connect=short_s, read=read_s, write=short_s, pool=short_s)
+
+
 def _sanitize_http_error(status_code: int, body_text: str = "") -> str:
     """Return a clear, secret-free error message for Gemini HTTP failures."""
     if status_code in (401, 403):
         return f"Gemini API authentication failed (HTTP {status_code}). Check GEMINI_API_KEY."
-    if status_code == 404:
-        return "Configured Gemini model is unavailable or not found (HTTP 404)."
     meta = _extract_safe_upstream_error_info(status_code, body_text)
     upstream_detail = ""
     if meta.get("error_status") or meta.get("error_message"):
         parts = [p for p in (meta.get("error_status"), meta.get("error_message")) if p]
         upstream_detail = f" {' - '.join(parts)[:180]}"
+    if status_code == 404:
+        return f"Configured Gemini model is unavailable or not found (HTTP 404).{upstream_detail}"
     if status_code == 429:
         return f"Gemini API rate limit or quota exceeded (HTTP 429).{upstream_detail or ' Please retry shortly.'}"
     if status_code == 400:
@@ -467,7 +474,7 @@ class GeminiProvider:
                         attempt + 1,
                     )
                     break
-                attempt_timeout = min(effective_timeout, remaining)
+                attempt_timeout = _make_httpx_timeout(min(effective_timeout, remaining))
                 try:
                     resp = await client.post(
                         url,
@@ -683,7 +690,7 @@ class GeminiProvider:
                 remaining = total_budget - elapsed
                 if remaining <= 1.0:
                     raise RuntimeError(f"AI model streaming request timed out after {int(effective_timeout)}s.")
-                attempt_timeout = min(effective_timeout, remaining)
+                attempt_timeout = _make_httpx_timeout(min(effective_timeout, remaining))
                 yielded_any = False
                 retry_delay: float | None = None
                 try:

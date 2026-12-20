@@ -22,22 +22,22 @@ from app.services.ai_provider import get_ai_provider
 from app.services.ollama import sanitize_untrusted_text, strip_thinking_blocks
 
 CLIENT_DISCOVERY_CATEGORIES: list[str] = [
-    "likes_and_dislikes",
-    "personal_interests",
-    "hobbies",
     "favourite_colours_and_styles",
     "design_preferences",
     "preferred_websites_and_apps",
-    "professional_interests",
-    "business_goals",
-    "working_habits",
-    "communication_preferences",
-    "creative_preferences",
-    "technical_preferences",
-    "budget_preferences",
+    "likes_and_dislikes",
     "project_priorities",
-    "long_term_ambitions",
+    "technical_preferences",
+    "communication_preferences",
+    "business_goals",
+    "creative_preferences",
     "evaluation_and_feedback_style",
+    "working_habits",
+    "budget_preferences",
+    "long_term_ambitions",
+    "professional_interests",
+    "personal_interests",
+    "hobbies",
 ]
 
 FREELANCER_DISCOVERY_CATEGORIES: list[str] = [

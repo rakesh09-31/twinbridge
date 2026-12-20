@@ -617,3 +617,63 @@ async def test_gemini_optional_fallback_model_activates_only_when_configured(mon
         res_no_fb = await provider_no_fb.chat(system_prompt="s", messages=[{"role": "user", "content": "hi"}])
         assert res_no_fb.available is False
         assert "gemini-2.5-flash" not in models_hit
+
+
+@pytest.mark.anyio
+async def test_gemini_404_preserves_sanitized_upstream_detail_and_no_secret() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            404,
+            json={
+                "error": {
+                    "code": 404,
+                    "status": "NOT_FOUND",
+                    "message": "models/nonexistent-model is not found for API version v1beta.",
+                }
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        res = await GeminiProvider(_make_gemini_settings(gemini_model="nonexistent-model"), http_client=client).chat(
+            system_prompt="s", messages=[{"role": "user", "content": "hi"}]
+        )
+    assert res.available is False
+    assert "404" in (res.error or "")
+    assert "NOT_FOUND" in (res.error or "")
+    assert "nonexistent-model" in (res.error or "")
+    assert "fake-gemini-key-secret-value" not in (res.error or "")
+
+
+@pytest.mark.anyio
+async def test_gemini_connect_error_retries_and_recovers(monkeypatch) -> None:
+    async def no_sleep(_d: float) -> None:
+        return None
+
+    monkeypatch.setattr("app.services.ai_provider.asyncio.sleep", no_sleep)
+    calls = {"n": 0}
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise httpx.ConnectError("All connection attempts failed")
+        return httpx.Response(
+            200,
+            json={"candidates": [{"content": {"parts": [{"text": "Connected on retry"}]}}]},
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        res = await GeminiProvider(_make_gemini_settings(), http_client=client).chat(
+            system_prompt="s", messages=[{"role": "user", "content": "hi"}]
+        )
+    assert res.available is True
+    assert res.content == "Connected on retry"
+    assert calls["n"] == 2
+
+
+def test_client_discovery_prioritizes_design_and_app_preferences_before_hobbies() -> None:
+    from app.services.learning_engine import CLIENT_DISCOVERY_CATEGORIES
+
+    assert CLIENT_DISCOVERY_CATEGORIES.index("favourite_colours_and_styles") < CLIENT_DISCOVERY_CATEGORIES.index("hobbies")
+    assert CLIENT_DISCOVERY_CATEGORIES.index("design_preferences") < CLIENT_DISCOVERY_CATEGORIES.index("hobbies")
+    assert CLIENT_DISCOVERY_CATEGORIES.index("preferred_websites_and_apps") < CLIENT_DISCOVERY_CATEGORIES.index("hobbies")
+    assert CLIENT_DISCOVERY_CATEGORIES.index("project_priorities") < CLIENT_DISCOVERY_CATEGORIES.index("personal_interests")

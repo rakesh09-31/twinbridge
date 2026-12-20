@@ -1163,15 +1163,16 @@ async def chat_with_freelancer_ai_from_client(
         think=False,
     )
     if not res.available or not res.content:
+        reason = f" {res.error}" if res.error else ""
         return {
             "available": False,
             "sender_agent": "freelancer_ai_assistant",
             "ai_generated": True,
             "freelancer_name": f_name,
             "reply": (
-                "Freelancer AI Assistant is currently unavailable because the AI service is offline. "
+                f"Freelancer AI Assistant is temporarily unavailable.{reason} "
                 "Please try again shortly, or message the freelancer directly in Human Chat."
-            ),
+            ).strip(),
             "discovery_state": next_state,
             "error": res.error,
         }
