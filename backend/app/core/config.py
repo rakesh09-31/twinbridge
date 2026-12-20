@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     # Hybrid AI Provider Configuration (ollama for local dev, gemini for cloud production)
     ai_provider: str = "ollama"
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     gemini_fallback_model: str = ""
     gemini_timeout: float = 90.0
 

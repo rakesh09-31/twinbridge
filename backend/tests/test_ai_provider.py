@@ -76,6 +76,42 @@ def test_provider_factory_selects_expected_provider() -> None:
         get_ai_provider(_make_gemini_settings(ai_provider="invalid"))
 
 
+def test_default_gemini_model_and_env_override_normalization() -> None:
+    assert DEFAULT_GEMINI_MODEL == "gemini-3.5-flash-lite"
+    default_settings = Settings(_env_file=None)
+    assert default_settings.gemini_model == "gemini-3.5-flash-lite"
+
+    override = _make_gemini_settings(gemini_model="models/gemini-3.5-flash-lite")
+    provider = GeminiProvider(override)
+    assert provider.model == "gemini-3.5-flash-lite"
+
+    custom = _make_gemini_settings(gemini_model="gemini-2.5-flash", gemini_fallback_model="models/gemini-3.5-flash-lite")
+    custom_provider = GeminiProvider(custom)
+    assert custom_provider.model == "gemini-2.5-flash"
+    assert custom_provider.fallback_model == "gemini-3.5-flash-lite"
+
+
+@pytest.mark.anyio
+async def test_gemini_404_error_guides_model_override() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            404,
+            json={"error": {"status": "NOT_FOUND", "message": "Model is unavailable to new users."}},
+        )
+
+    transport = httpx.MockTransport(handler)
+    async with httpx.AsyncClient(transport=transport) as client:
+        provider = GeminiProvider(_make_gemini_settings(gemini_model="gemini-2.5-flash"), http_client=client)
+        ok, models, err = await provider.check_health()
+
+    assert ok is False
+    assert models == []
+    assert err is not None
+    assert "HTTP 404" in err
+    assert "GEMINI_MODEL" in err
+    assert "gemini-3.5-flash-lite" in err
+
+
 def test_schema_converter_handles_pydantic_defs_and_nullable() -> None:
     raw_schema = _SampleOutput.model_json_schema()
     converted = convert_json_schema_to_gemini(raw_schema)
@@ -118,7 +154,7 @@ async def test_gemini_chat_request_construction_and_parsing() -> None:
 
     transport = httpx.MockTransport(handler)
     async with httpx.AsyncClient(transport=transport) as client:
-        provider = GeminiProvider(_make_gemini_settings(), http_client=client)
+        provider = GeminiProvider(_make_gemini_settings(gemini_model="gemini-2.5-flash"), http_client=client)
         res = await provider.chat(
             system_prompt="You are Client AI Twin.",
             messages=[
@@ -131,7 +167,7 @@ async def test_gemini_chat_request_construction_and_parsing() -> None:
         )
 
     assert res.available is True
-    assert res.model == DEFAULT_GEMINI_MODEL
+    assert res.model == "gemini-2.5-flash"
     assert res.content == "Hello from Gemini TwinBridge!"
     assert ":generateContent" in captured["url"]
     assert "fake-gemini-key-secret-value" not in captured["url"]

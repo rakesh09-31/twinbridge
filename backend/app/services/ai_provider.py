@@ -18,7 +18,7 @@ from app.services.ollama import OllamaProvider, OllamaResult, is_model_installed
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 GEMINI_API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 _RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 _MAX_GEMINI_RETRIES = 2
@@ -339,7 +339,10 @@ def _sanitize_http_error(status_code: int, body_text: str = "") -> str:
         parts = [p for p in (meta.get("error_status"), meta.get("error_message")) if p]
         upstream_detail = f" {' - '.join(parts)[:180]}"
     if status_code == 404:
-        return f"Configured Gemini model is unavailable or not found (HTTP 404).{upstream_detail}"
+        return (
+            f"Configured Gemini model is unavailable or not found (HTTP 404).{upstream_detail} "
+            f"Verify GEMINI_MODEL (recommended default: '{DEFAULT_GEMINI_MODEL}')."
+        )
     if status_code == 429:
         return f"Gemini API rate limit or quota exceeded (HTTP 429).{upstream_detail or ' Please retry shortly.'}"
     if status_code == 400:
@@ -356,8 +359,11 @@ class GeminiProvider:
 
     def __init__(self, settings: Settings, http_client: httpx.AsyncClient | None = None) -> None:
         self.api_key = settings.gemini_api_key.strip()
-        self.model = settings.gemini_model.strip() or DEFAULT_GEMINI_MODEL
+        raw_model = settings.gemini_model.strip() or DEFAULT_GEMINI_MODEL
+        self.model = raw_model.split("models/", 1)[-1].strip() if raw_model.startswith("models/") else raw_model
         raw_fallback = str(getattr(settings, "gemini_fallback_model", "") or "").strip()
+        if raw_fallback.startswith("models/"):
+            raw_fallback = raw_fallback.split("models/", 1)[-1].strip()
         self.fallback_model = raw_fallback if (raw_fallback and raw_fallback != self.model) else ""
         self.timeout_seconds = float(getattr(settings, "gemini_timeout", 90.0) or 90.0)
         self.temperature = float(getattr(settings, "ai_temperature", 0.4))
@@ -886,7 +892,8 @@ def get_ai_provider(
 def get_active_model_name(settings: Settings) -> str:
     """Return the configured model name for the active AI provider."""
     if settings.effective_ai_provider == "gemini":
-        return settings.gemini_model.strip() or DEFAULT_GEMINI_MODEL
+        raw_model = settings.gemini_model.strip() or DEFAULT_GEMINI_MODEL
+        return raw_model.split("models/", 1)[-1].strip() if raw_model.startswith("models/") else raw_model
     return settings.ollama_model.strip() or "qwen3:4b"
 
 
