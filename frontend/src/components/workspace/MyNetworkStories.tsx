@@ -64,21 +64,15 @@ interface MyNetworkStoriesProps {
 
 const STORY_AUTO_ADVANCE_MS = 6000;
 
-type SegmentedRingTone = 'own-inactive' | 'own-active' | 'unseen' | 'viewed' | 'inactive';
+type SegmentedRingTone = 'own-active' | 'unseen' | 'viewed';
 
 function SegmentedRing({ tone }: { tone: SegmentedRingTone }) {
   const strokeClass =
     tone === 'own-active'
       ? 'stroke-[#A855F7]'
-      : tone === 'own-inactive'
-        ? 'stroke-[#A855F7]/75'
-        : tone === 'unseen'
-          ? 'stroke-[#9333EA]'
-          : tone === 'viewed'
-            ? 'stroke-slate-400/70 dark:stroke-zinc-500/70'
-            : 'stroke-slate-300 dark:stroke-zinc-700';
-
-  const strokeWidth = tone === 'own-active' || tone === 'unseen' ? 2.8 : 2.1;
+      : tone === 'unseen'
+        ? 'stroke-[#9333EA]'
+        : 'stroke-slate-400/70 dark:stroke-zinc-500/70';
 
   return (
     <svg
@@ -91,9 +85,9 @@ function SegmentedRing({ tone }: { tone: SegmentedRingTone }) {
         cy="32"
         r="29.5"
         fill="none"
-        strokeWidth={strokeWidth}
+        strokeWidth={2}
         strokeLinecap="round"
-        strokeDasharray="14.5 6.1"
+        strokeDasharray="23.8 2.2"
         className={`transition-colors duration-200 ${strokeClass}`}
       />
     </svg>
@@ -517,7 +511,7 @@ export function MyNetworkStories({
         onMouseLeave={handleDragEnd}
         className="story-scroll-container flex cursor-grab select-none items-start gap-4 sm:gap-5 active:cursor-grabbing"
       >
-        {/* 1. First item: ALWAYS the logged-in user's "Your story" (Violet theme) */}
+        {/* 1. First item: ALWAYS the logged-in user's "Your story" (initials + violet plus when inactive; thin violet ring when active) */}
         <div className="flex w-[68px] shrink-0 flex-col items-center text-center sm:w-[76px]">
           <button
             type="button"
@@ -527,52 +521,58 @@ export function MyNetworkStories({
               else setShowAddModal(true);
             }}
             aria-label={ownGroup ? 'View Your story' : 'Add to Your story'}
-            className="group relative flex h-14 w-14 items-center justify-center transition duration-200 hover:scale-105 focus:outline-none sm:h-16 sm:w-16"
+            className="group relative flex h-14 w-14 items-center justify-center bg-transparent transition duration-200 hover:scale-105 focus:outline-none sm:h-16 sm:w-16"
           >
-            <SegmentedRing tone={ownGroup ? 'own-active' : 'own-inactive'} />
-            {currentUser.avatarUrl ? (
-              <img
-                src={currentUser.avatarUrl}
-                alt={currentUser.fullName}
-                draggable={false}
-                className="h-11 w-11 rounded-full object-cover sm:h-[52px] sm:w-[52px]"
-              />
-            ) : (
-              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-violet-500/15 text-xs font-bold text-[#9333EA] sm:h-[52px] sm:w-[52px] dark:bg-violet-500/20 dark:text-violet-200">
-                {getInitials(currentUser.fullName || currentUser.username)}
-              </div>
-            )}
+            {ownGroup && <SegmentedRing tone="own-active" />}
+            <span
+              className={`select-none text-sm font-semibold tracking-wide sm:text-base ${
+                ownGroup
+                  ? 'text-[#A855F7]'
+                  : 'text-slate-900 dark:text-white'
+              }`}
+            >
+              {getInitials(currentUser.fullName || currentUser.username)}
+            </span>
 
             {!ownGroup && (
               <span
                 aria-hidden="true"
-                className="absolute bottom-0 right-0 flex h-[18px] w-[18px] items-center justify-center rounded-full border-2 border-white bg-[#A855F7] text-white shadow-sm dark:border-[#101010]"
+                className="absolute bottom-1 right-1 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[#A855F7] text-white shadow-sm"
               >
                 <Plus className="h-2.5 w-2.5" strokeWidth={3} />
               </span>
             )}
           </button>
 
-          <span className="mt-2 w-full truncate text-[11px] font-medium text-slate-800 dark:text-zinc-200">
+          <span className="mt-1.5 w-full truncate text-[11px] font-medium text-slate-800 dark:text-zinc-200">
             Your story
           </span>
         </div>
 
-        {/* 2. ALL following & connected member templates (initials-only, segmented rings) */}
+        {/* 2. ALL following & connected member templates (initials only; thin violet ring ONLY when active story exists) */}
         {allOtherEntries.map((entry) => {
-          const ringTone: SegmentedRingTone =
+          const isActive = entry.kind === 'active';
+          const ringTone: SegmentedRingTone | null =
             entry.kind === 'active'
               ? entry.group.hasUnseen
                 ? 'unseen'
                 : 'viewed'
-              : 'inactive';
+              : null;
 
           const circleNode = (
-            <div className="relative flex h-14 w-14 items-center justify-center transition duration-200 group-hover:scale-105 sm:h-16 sm:w-16">
-              <SegmentedRing tone={ringTone} />
-              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold tracking-wide text-slate-800 sm:h-[52px] sm:w-[52px] dark:bg-[#16161a] dark:text-zinc-100">
+            <div className="relative flex h-14 w-14 items-center justify-center bg-transparent transition duration-200 group-hover:scale-105 sm:h-16 sm:w-16">
+              {ringTone && <SegmentedRing tone={ringTone} />}
+              <span
+                className={`select-none text-sm font-semibold tracking-wide sm:text-base ${
+                  isActive
+                    ? entry.group.hasUnseen
+                      ? 'text-[#9333EA] dark:text-[#C084FC]'
+                      : 'text-slate-500 dark:text-zinc-400'
+                    : 'text-slate-900 dark:text-white'
+                }`}
+              >
                 {getInitials(entry.fullName || entry.username)}
-              </div>
+              </span>
             </div>
           );
 
@@ -589,7 +589,7 @@ export function MyNetworkStories({
                 className="group flex w-[68px] shrink-0 flex-col items-center text-center focus:outline-none sm:w-[76px]"
               >
                 {circleNode}
-                <span className="mt-2 w-full truncate text-[11px] font-medium text-slate-900 dark:text-zinc-100">
+                <span className="mt-1.5 w-full truncate text-[11px] font-medium text-slate-900 dark:text-zinc-100">
                   @{entry.username}
                 </span>
               </button>
@@ -607,7 +607,7 @@ export function MyNetworkStories({
               className="group flex w-[68px] shrink-0 flex-col items-center text-center focus:outline-none sm:w-[76px]"
             >
               {circleNode}
-              <span className="mt-2 w-full truncate text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+              <span className="mt-1.5 w-full truncate text-[11px] font-medium text-slate-600 dark:text-zinc-400">
                 @{entry.username}
               </span>
             </Link>
