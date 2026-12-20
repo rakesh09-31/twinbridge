@@ -26,3 +26,91 @@
 .tb-story-ring {
   background: linear-gradient(135deg, #B85CFF, #EC45F5, #00C8F5);
 }
+
+/* Startup Splash Screen & Three-Dot Loading Animation */
+@keyframes tb-splash-logo-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes tb-splash-text-in {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tb-splash-glow {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.72;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes tb-dot-wave {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-6px);
+  }
+}
+
+.tb-splash-logo-in {
+  animation: tb-splash-logo-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tb-splash-title-in {
+  animation: tb-splash-text-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
+}
+
+.tb-splash-subtitle-in {
+  animation: tb-splash-text-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.28s both;
+}
+
+.tb-splash-glow {
+  animation: tb-splash-glow 3.2s ease-in-out infinite;
+}
+
+.tb-loading-dot {
+  animation: tb-dot-wave 1.25s ease-in-out infinite;
+}
+
+.tb-loading-dot:nth-child(2) {
+  animation-delay: 0.18s;
+}
+
+.tb-loading-dot:nth-child(3) {
+  animation-delay: 0.36s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tb-splash-logo-in,
+  .tb-splash-title-in,
+  .tb-splash-subtitle-in,
+  .tb-splash-glow,
+  .tb-loading-dot {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+}

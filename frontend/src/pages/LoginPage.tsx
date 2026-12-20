@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { CheckCircle2, Eye, EyeOff, Loader2, Lock, LogIn, User } from 'lucide-react';
+import { Bot, CheckCircle2, Eye, EyeOff, Loader2, Lock, LogIn, User } from 'lucide-react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { getDashboardPathForRole, useAuth } from '../contexts/AuthContext';
 
@@ -73,15 +73,24 @@ export function LoginPage() {
   const showSessionExpired = Boolean(routeState?.sessionExpired || contextSessionExpired);
 
   return (
-    <main className="mx-auto flex max-w-md flex-col gap-5 px-4 py-12 sm:px-6">
-      <section className="rounded-3xl border border-slate-200 bg-white p-8 shadow-sm dark:border-[#242424] dark:bg-[#101010]">
-        <div className="space-y-1.5 text-center">
-          <span className="inline-block rounded-full bg-violet-100 px-3 py-1 text-xs font-semibold text-violet-700 dark:bg-violet-950/80 dark:text-violet-300">
-            TwinBridge AI Login
+    <main className="relative flex min-h-[calc(100dvh-3.5rem)] items-center justify-center overflow-hidden px-4 py-10 sm:px-6">
+      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+        <div className="absolute left-1/2 top-1/3 h-72 w-72 -translate-x-1/2 -translate-y-1/2 rounded-full bg-gradient-to-tr from-[#A66AFF]/12 via-[#D65CF5]/10 to-[#00C8F5]/12 blur-3xl sm:h-96 sm:w-96 dark:from-[#A66AFF]/16 dark:via-[#D65CF5]/12 dark:to-[#00C8F5]/14" />
+      </div>
+
+      <section className="relative z-10 w-full max-w-md rounded-3xl border border-slate-200/90 bg-white/95 p-6 shadow-xl shadow-slate-900/5 backdrop-blur sm:p-8 dark:border-[#242424] dark:bg-[#101010]/95 dark:shadow-black/40">
+        <div className="flex flex-col items-center text-center">
+          <div className="tb-hero-gradient tb-neon-glow mb-4 flex h-14 w-14 items-center justify-center rounded-full text-white shadow-md ring-4 ring-slate-100/80 dark:ring-white/10">
+            <Bot className="h-7 w-7" strokeWidth={1.9} />
+          </div>
+          <span className="text-xs font-bold uppercase tracking-[0.18em] text-[#B85CFF]">
+            TwinBridge AI
           </span>
-          <h1 className="text-2xl font-bold text-[#0B1F3A] dark:text-white">Welcome back</h1>
-          <p className="text-sm text-slate-600 dark:text-slate-300">
-            Sign in with your username or email address.
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-[1.7rem] dark:text-white">
+            Welcome Back!
+          </h1>
+          <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300">
+            Sign in to continue your collaboration journey.
           </p>
         </div>
 
@@ -196,10 +205,10 @@ export function LoginPage() {
           <button
             type="submit"
             disabled={submitting || !isConfigured}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0F294A] via-blue-600 to-violet-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
+            className="tb-hero-gradient inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-[#B85CFF]/20 transition duration-200 hover:-translate-y-0.5 hover:opacity-95 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
           >
             {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />}
-            {submitting ? 'Signing in...' : 'Login'}
+            {submitting ? 'Signing in...' : 'Sign In'}
           </button>
         </form>
 

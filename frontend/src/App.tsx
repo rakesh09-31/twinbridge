@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { useEffect, useState, type ReactNode } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Navbar } from './components/Navbar';
 import { ProtectedRoute } from './components/ProtectedRoute';
-import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { SplashScreen } from './components/SplashScreen';
+import { AuthProvider, getDashboardPathForRole, useAuth } from './contexts/AuthContext';
 import { AiChatHubPage } from './pages/AiChatHubPage';
 import { ApprovalsCenterPage } from './pages/ApprovalsCenterPage';
 import { ClientAiTwinPage } from './pages/ClientAiTwinPage';
@@ -64,6 +65,51 @@ function RoleSettingsRoute({ isDark, onToggleTheme }: { isDark: boolean; onToggl
   return <SettingsPage portalRole={role === 'freelancer' ? 'freelancer' : 'client'} isDark={isDark} onToggleTheme={onToggleTheme} />;
 }
 
+const SPLASH_MIN_DURATION_MS = 1700;
+const SPLASH_EXIT_DURATION_MS = 300;
+
+function AppStartupGate({ children }: { children: ReactNode }) {
+  const { user, role, loading: authLoading, profileLoading } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const [minDelayDone, setMinDelayDone] = useState(false);
+  const [exiting, setExiting] = useState(false);
+  const [splashDone, setSplashDone] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setMinDelayDone(true), SPLASH_MIN_DURATION_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const authReady = !authLoading && !(user && profileLoading && !role);
+
+  useEffect(() => {
+    if (!minDelayDone || !authReady || splashDone) {
+      return;
+    }
+
+    if (location.pathname === '/') {
+      if (user && role) {
+        navigate(getDashboardPathForRole(role), { replace: true });
+      } else {
+        navigate('/login', { replace: true });
+      }
+    }
+
+    setExiting(true);
+    const hideTimer = window.setTimeout(() => setSplashDone(true), SPLASH_EXIT_DURATION_MS);
+    return () => window.clearTimeout(hideTimer);
+  }, [authReady, location.pathname, minDelayDone, navigate, role, splashDone, user]);
+
+  return (
+    <>
+      {!splashDone && <SplashScreen exiting={exiting} />}
+      <div className={!splashDone ? 'invisible h-0 overflow-hidden' : ''}>{children}</div>
+    </>
+  );
+}
+
 export function App() {
   const [isDark, setIsDark] = useState(true);
 
@@ -81,9 +127,10 @@ export function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
-        <div className="min-h-screen bg-slate-50 text-slate-900 transition-colors dark:bg-[#050505] dark:text-white">
-          <Navbar isDark={isDark} onToggleTheme={toggleTheme} />
-          <Routes>
+        <AppStartupGate>
+          <div className="min-h-screen bg-slate-50 text-slate-900 transition-colors dark:bg-[#050505] dark:text-white">
+            <Navbar isDark={isDark} onToggleTheme={toggleTheme} />
+            <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
@@ -421,8 +468,9 @@ export function App() {
             />
 
             <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </div>
+            </Routes>
+          </div>
+        </AppStartupGate>
       </BrowserRouter>
     </AuthProvider>
   );
