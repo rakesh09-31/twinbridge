@@ -3,8 +3,9 @@ import { ArrowRight, Loader2, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { PortalLayout } from '../components/PortalLayout';
 import { SocialFeedSection } from '../components/SocialFeedSection';
-import { MyNetworkStories } from '../components/workspace/MyNetworkStories';
+import { MyNetworkStories, type StoryNetworkMember } from '../components/workspace/MyNetworkStories';
 import { useAuth } from '../contexts/AuthContext';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
   addStoryToHighlight,
   createNetworkStory,
@@ -15,6 +16,7 @@ import {
   fetchFreelancerPortfolio,
   fetchFreelancerSkills,
   fetchNetworkStories,
+  fetchProfileFollowing,
   fetchStoryHighlights,
   markStoryViewed,
   respondToInvitation,
@@ -23,6 +25,7 @@ import type {
   NetworkStoryItem,
   StoryHighlightCollection,
 } from '../types/clientWorkspace';
+import type { FollowUserItem } from '../types/social';
 import type {
   ExploreProjectItem,
   FreelancerDashboardResponse,
@@ -38,6 +41,7 @@ export function FreelancerDashboardPage() {
   const [portfolio, setPortfolio] = useState<PortfolioItem[]>([]);
   const [skills, setSkills] = useState<FreelancerSkill[]>([]);
   const [stories, setStories] = useState<NetworkStoryItem[]>([]);
+  const [following, setFollowing] = useState<FollowUserItem[]>([]);
   const [highlights, setHighlights] = useState<StoryHighlightCollection[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -48,13 +52,16 @@ export function FreelancerDashboardPage() {
     setLoading(true);
     setError(null);
     try {
-      const [data, port, sk, explore, storyRes, hlRes] = await Promise.all([
+      const [data, port, sk, explore, storyRes, hlRes, folRes] = await Promise.all([
         fetchFreelancerDashboard(session.access_token),
         fetchFreelancerPortfolio(session.access_token).catch(() => []),
         fetchFreelancerSkills(session.access_token).catch(() => []),
         exploreFreelancerProjects(session.access_token, {}).catch(() => []),
         fetchNetworkStories(session.access_token).catch(() => ({ stories: [] })),
         fetchStoryHighlights(session.access_token).catch(() => ({ highlights: [] })),
+        user?.id
+          ? fetchProfileFollowing(session.access_token, user.id).catch(() => ({ users: [] }))
+          : Promise.resolve({ users: [] }),
       ]);
       setDashboard(data);
       setPortfolio(port);
@@ -62,6 +69,7 @@ export function FreelancerDashboardPage() {
       setRecommended(explore.slice(0, 4));
       setStories(storyRes.stories || []);
       setHighlights(hlRes.highlights || []);
+      setFollowing(folRes.users || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load freelancer feed.');
     } finally {
@@ -97,6 +105,34 @@ export function FreelancerDashboardPage() {
     'Creator';
 
   const accessToken = session?.access_token || '';
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase || !accessToken) return;
+    const channel = supabase
+      .channel(`freelancer-home-stories-${user?.id || 'anon'}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'network_stories' },
+        () => {
+          void fetchNetworkStories(accessToken)
+            .then((res) => setStories(res.stories || []))
+            .catch(() => {});
+        },
+      )
+      .subscribe();
+
+    return () => {
+      void supabase?.removeChannel(channel);
+    };
+  }, [accessToken, user?.id]);
+
+  const storyNetworkMembers: StoryNetworkMember[] = following.map((f) => ({
+    id: f.id,
+    username: f.username,
+    fullName: f.full_name,
+    avatarUrl: f.avatar_url,
+    primarySkill: f.primary_skill,
+  }));
 
   const handleCreateStory = async (caption: string, file: File | null) => {
     if (!accessToken) return;
@@ -170,6 +206,7 @@ export function FreelancerDashboardPage() {
           avatarUrl: profile?.avatar_url,
         }}
         stories={stories}
+        networkMembers={storyNetworkMembers}
         highlights={highlights}
         onCreateStory={handleCreateStory}
         onMarkViewed={handleMarkViewed}

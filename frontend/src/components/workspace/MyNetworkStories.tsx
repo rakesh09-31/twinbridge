@@ -18,10 +18,19 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import type {
   NetworkStoryItem,
   StoryHighlightCollection,
 } from '../../types/clientWorkspace';
+
+export interface StoryNetworkMember {
+  id: string;
+  username: string;
+  fullName: string;
+  avatarUrl?: string | null;
+  primarySkill?: string;
+}
 
 interface CurrentUserStoryProfile {
   id: string;
@@ -44,6 +53,7 @@ interface StoryGroup {
 interface MyNetworkStoriesProps {
   currentUser: CurrentUserStoryProfile;
   stories: NetworkStoryItem[];
+  networkMembers?: StoryNetworkMember[];
   highlights?: StoryHighlightCollection[];
   onCreateStory: (caption: string, file: File | null) => Promise<void>;
   onMarkViewed: (storyId: string) => void;
@@ -84,6 +94,7 @@ export function formatRelativeTime(iso?: string | null): string {
 export function MyNetworkStories({
   currentUser,
   stories,
+  networkMembers = [],
   highlights = [],
   onCreateStory,
   onMarkViewed,
@@ -184,6 +195,21 @@ export function MyNetworkStories({
     const combined = computedOwn ? [computedOwn, ...others] : others;
     return { ownGroup: computedOwn, otherGroups: others, allGroups: combined };
   }, [currentUser.avatarUrl, currentUser.fullName, currentUser.id, currentUser.username, stories]);
+
+  // Deduplicated list of network members (following + accepted connections) who have NO active story
+  const inactiveMembers = useMemo(() => {
+    const activeIds = new Set(allGroups.map((g) => g.authorId));
+    const seen = new Set<string>();
+    const list: StoryNetworkMember[] = [];
+    for (const member of networkMembers) {
+      if (!member.id || member.id === currentUser.id) continue;
+      if (activeIds.has(member.id) || seen.has(member.id)) continue;
+      seen.add(member.id);
+      list.push(member);
+    }
+    list.sort((a, b) => (a.username || '').localeCompare(b.username || ''));
+    return list;
+  }, [allGroups, currentUser.id, networkMembers]);
 
   const activeGroup = activeGroupIdx !== null ? allGroups[activeGroupIdx] ?? null : null;
   const activeStory = activeGroup ? activeGroup.stories[activeStoryIdx] ?? null : null;
@@ -510,6 +536,49 @@ export function MyNetworkStories({
             </button>
           );
         })}
+
+        {/* 3. Always-visible connection & following templates without active stories (inactive grey ring, opens profile) */}
+        {inactiveMembers.map((member) => (
+          <Link
+            key={member.id}
+            to={`/app/freelancers/${encodeURIComponent(member.username)}`}
+            onClick={(e) => {
+              if (dragStateRef.current.moved) e.preventDefault();
+            }}
+            aria-label={`Open @${member.username}'s profile`}
+            className="group flex w-20 shrink-0 flex-col items-center text-center focus:outline-none sm:w-[90px]"
+          >
+            <div className="rounded-full border-2 border-slate-300 p-[2px] transition duration-200 group-hover:scale-105 group-hover:border-[#B85CFF]/60 dark:border-[#2A2A2A]">
+              {member.avatarUrl ? (
+                <img
+                  src={member.avatarUrl}
+                  alt={member.username}
+                  draggable={false}
+                  className="h-16 w-16 rounded-full object-cover sm:h-[72px] sm:w-[72px]"
+                />
+              ) : (
+                <div className="tb-hero-gradient flex h-16 w-16 items-center justify-center rounded-full text-sm font-bold text-white sm:h-[72px] sm:w-[72px]">
+                  {getInitials(member.fullName || member.username)}
+                </div>
+              )}
+            </div>
+            <span className="mt-2 w-full truncate text-[11px] font-medium text-slate-600 sm:text-xs dark:text-zinc-300">
+              @{member.username}
+            </span>
+          </Link>
+        ))}
+
+        {/* Empty network guidance when user has no connections or following yet */}
+        {otherGroups.length === 0 && inactiveMembers.length === 0 && (
+          <div className="flex min-w-[200px] items-center self-center px-2 text-xs text-slate-500 dark:text-zinc-400">
+            <span>
+              Connect with people to see their stories here.{' '}
+              <Link to="/app/explore?tab=freelancers" className="font-semibold text-[#B85CFF] hover:underline">
+                Explore
+              </Link>
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Add Story Modal */}

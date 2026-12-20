@@ -5,6 +5,7 @@ import { PortalLayout } from '../components/PortalLayout';
 import {
   formatRelativeTime,
   MyNetworkStories,
+  type StoryNetworkMember,
 } from '../components/workspace/MyNetworkStories';
 import { useAuth } from '../contexts/AuthContext';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
@@ -15,6 +16,7 @@ import {
   deleteNetworkStory,
   fetchConnectedFreelancers,
   fetchNetworkStories,
+  fetchProfileFollowing,
   fetchStoryHighlights,
   markStoryViewed,
 } from '../services/api';
@@ -23,6 +25,7 @@ import type {
   NetworkStoryItem,
   StoryHighlightCollection,
 } from '../types/clientWorkspace';
+import type { FollowUserItem } from '../types/social';
 
 function getInitials(name: string): string {
   return (
@@ -70,6 +73,7 @@ export function ClientDashboardPage() {
   const accessToken = session?.access_token || '';
 
   const [connections, setConnections] = useState<ConnectedFreelancerItem[]>([]);
+  const [following, setFollowing] = useState<FollowUserItem[]>([]);
   const [stories, setStories] = useState<NetworkStoryItem[]>([]);
   const [highlights, setHighlights] = useState<StoryHighlightCollection[]>([]);
   const [search, setSearch] = useState('');
@@ -81,14 +85,18 @@ export function ClientDashboardPage() {
     setLoading(true);
     setError(null);
     try {
-      const [connRes, storyRes, hlRes] = await Promise.all([
+      const [connRes, storyRes, hlRes, folRes] = await Promise.all([
         fetchConnectedFreelancers(accessToken),
         fetchNetworkStories(accessToken).catch(() => ({ stories: [] })),
         fetchStoryHighlights(accessToken).catch(() => ({ highlights: [] })),
+        user?.id
+          ? fetchProfileFollowing(accessToken, user.id).catch(() => ({ users: [] }))
+          : Promise.resolve({ users: [] }),
       ]);
       setConnections(sortByRecentChat(connRes.connections || []));
       setStories(storyRes.stories || []);
       setHighlights(hlRes.highlights || []);
+      setFollowing(folRes.users || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load your network.');
     } finally {
@@ -141,6 +149,52 @@ export function ClientDashboardPage() {
       void supabase?.removeChannel(channel);
     };
   }, [user?.id]);
+
+  // Real-time update: automatically highlight/reset story circles when stories are published or deleted
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase || !accessToken) return;
+    const channel = supabase
+      .channel(`client-home-stories-${user?.id || 'anon'}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'network_stories' },
+        () => {
+          void fetchNetworkStories(accessToken)
+            .then((res) => setStories(res.stories || []))
+            .catch(() => {});
+        },
+      )
+      .subscribe();
+
+    return () => {
+      void supabase?.removeChannel(channel);
+    };
+  }, [accessToken, user?.id]);
+
+  const storyNetworkMembers = useMemo<StoryNetworkMember[]>(() => {
+    const map = new Map<string, StoryNetworkMember>();
+    for (const f of following) {
+      if (!f.id) continue;
+      map.set(f.id, {
+        id: f.id,
+        username: f.username,
+        fullName: f.full_name,
+        avatarUrl: f.avatar_url,
+        primarySkill: f.primary_skill,
+      });
+    }
+    for (const c of connections) {
+      if (!c.freelancer_id || map.has(c.freelancer_id)) continue;
+      map.set(c.freelancer_id, {
+        id: c.freelancer_id,
+        username: c.username,
+        fullName: c.full_name,
+        avatarUrl: c.avatar_url,
+        primarySkill: c.primary_skill,
+      });
+    }
+    return Array.from(map.values());
+  }, [connections, following]);
 
   const clientName =
     profile?.full_name || (user?.user_metadata?.full_name as string | undefined) || 'Client';
@@ -275,6 +329,7 @@ export function ClientDashboardPage() {
               avatarUrl: profile?.avatar_url,
             }}
             stories={stories}
+            networkMembers={storyNetworkMembers}
             highlights={highlights}
             onCreateStory={handleCreateStory}
             onMarkViewed={handleMarkViewed}
