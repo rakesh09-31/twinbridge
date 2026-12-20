@@ -71,11 +71,13 @@ export function ClientChatWorkspacePage() {
           </Link>
         </div>
       ) : (
-        <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden">
-          <FreelancerWorkspacePanel
-            freelancer={freelancer}
-            onBackMobile={() => navigate('/client/chats')}
-          />
+        <div className="mx-auto flex min-h-0 w-full max-w-[1040px] flex-1 flex-col overflow-hidden sm:px-4 sm:py-3">
+          <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden sm:rounded-2xl sm:border sm:border-slate-200 sm:shadow-sm dark:sm:border-[#242424]">
+            <FreelancerWorkspacePanel
+              freelancer={freelancer}
+              onBackMobile={() => navigate('/client/chats')}
+            />
+          </div>
         </div>
       )}
     </div>

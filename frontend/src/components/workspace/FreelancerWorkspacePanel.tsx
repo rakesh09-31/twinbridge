@@ -124,7 +124,7 @@ export function FreelancerWorkspacePanel({
       {/* C. Conversation Tabs — EXACTLY TWO TABS */}
       <nav
         aria-label="Conversation mode tabs"
-        className="grid shrink-0 grid-cols-2 border-b border-slate-200 bg-white dark:border-[#242424] dark:bg-[#0A0A0A]"
+        className="grid shrink-0 grid-cols-2 divide-x divide-slate-200 border-b border-slate-200 bg-white dark:divide-[#242424] dark:border-[#242424] dark:bg-[#0A0A0A]"
       >
         <button
           type="button"
