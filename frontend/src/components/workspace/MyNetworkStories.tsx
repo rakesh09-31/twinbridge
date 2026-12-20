@@ -63,23 +63,41 @@ interface MyNetworkStoriesProps {
 }
 
 const STORY_AUTO_ADVANCE_MS = 6000;
-const MAX_VISIBLE_OTHER_MEMBERS = 4;
 
-const AVATAR_PALETTE = [
-  'bg-sky-600/85 text-white',
-  'bg-teal-600/85 text-white',
-  'bg-amber-600/85 text-white',
-  'bg-rose-600/85 text-white',
-  'bg-slate-600/90 text-white',
-  'bg-emerald-600/85 text-white',
-] as const;
+type SegmentedRingTone = 'own-inactive' | 'own-active' | 'unseen' | 'viewed' | 'inactive';
 
-function getAvatarTone(seed: string): string {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i += 1) {
-    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
-  }
-  return AVATAR_PALETTE[hash % AVATAR_PALETTE.length];
+function SegmentedRing({ tone }: { tone: SegmentedRingTone }) {
+  const strokeClass =
+    tone === 'own-active'
+      ? 'stroke-[#A855F7]'
+      : tone === 'own-inactive'
+        ? 'stroke-[#A855F7]/75'
+        : tone === 'unseen'
+          ? 'stroke-[#9333EA]'
+          : tone === 'viewed'
+            ? 'stroke-slate-400/70 dark:stroke-zinc-500/70'
+            : 'stroke-slate-300 dark:stroke-zinc-700';
+
+  const strokeWidth = tone === 'own-active' || tone === 'unseen' ? 2.8 : 2.1;
+
+  return (
+    <svg
+      viewBox="0 0 64 64"
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 h-full w-full -rotate-90"
+    >
+      <circle
+        cx="32"
+        cy="32"
+        r="29.5"
+        fill="none"
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeDasharray="14.5 6.1"
+        className={`transition-colors duration-200 ${strokeClass}`}
+      />
+    </svg>
+  );
 }
 
 function getInitials(name: string): string {
@@ -214,8 +232,8 @@ export function MyNetworkStories({
     return { ownGroup: computedOwn, otherGroups: others, allGroups: combined };
   }, [currentUser.avatarUrl, currentUser.fullName, currentUser.id, currentUser.username, stories]);
 
-  // Combined deterministic list of up to 4 other members (active unseen -> active viewed -> inactive)
-  const visibleOtherEntries = useMemo(() => {
+  // All deduplicated network members (following + accepted connections): active unseen -> active viewed -> inactive
+  const allOtherEntries = useMemo(() => {
     const activeByAuthor = new Map<string, { group: StoryGroup; groupIndex: number }>();
     otherGroups.forEach((grp, idx) => {
       activeByAuthor.set(grp.authorId, { group: grp, groupIndex: ownGroup ? idx + 1 : idx });
@@ -232,8 +250,8 @@ export function MyNetworkStories({
     inactive.sort((a, b) => (a.username || '').localeCompare(b.username || ''));
 
     const entries: Array<
-      | { kind: 'active'; id: string; username: string; fullName: string; avatarUrl?: string | null; group: StoryGroup; groupIndex: number }
-      | { kind: 'inactive'; id: string; username: string; fullName: string; avatarUrl?: string | null }
+      | { kind: 'active'; id: string; username: string; fullName: string; group: StoryGroup; groupIndex: number }
+      | { kind: 'inactive'; id: string; username: string; fullName: string }
     > = [];
 
     for (const grp of otherGroups) {
@@ -244,7 +262,6 @@ export function MyNetworkStories({
         id: grp.authorId,
         username: grp.username,
         fullName: grp.fullName,
-        avatarUrl: grp.avatarUrl,
         group: grp,
         groupIndex: info.groupIndex,
       });
@@ -256,11 +273,10 @@ export function MyNetworkStories({
         id: member.id,
         username: member.username,
         fullName: member.fullName,
-        avatarUrl: member.avatarUrl,
       });
     }
 
-    return entries.slice(0, MAX_VISIBLE_OTHER_MEMBERS);
+    return entries;
   }, [currentUser.id, networkMembers, otherGroups, ownGroup]);
 
   const activeGroup = activeGroupIdx !== null ? allGroups[activeGroupIdx] ?? null : null;
@@ -492,17 +508,17 @@ export function MyNetworkStories({
         </Link>
       </div>
 
-      {/* Compact single-row network templates (Your story + up to 4 members) */}
+      {/* Horizontal single-row network templates: Your story (violet) + ALL connections (segmented initials) */}
       <div
         ref={scrollRef}
         onMouseDown={handleDragStart}
         onMouseMove={handleDragMove}
         onMouseUp={handleDragEnd}
         onMouseLeave={handleDragEnd}
-        className="story-scroll-container flex items-start gap-4 sm:gap-5"
+        className="story-scroll-container flex cursor-grab select-none items-start gap-4 sm:gap-5 active:cursor-grabbing"
       >
-        {/* 1. First item: ALWAYS the logged-in user's "Your story" */}
-        <div className="flex w-[68px] shrink-0 flex-col items-center text-center sm:w-[74px]">
+        {/* 1. First item: ALWAYS the logged-in user's "Your story" (Violet theme) */}
+        <div className="flex w-[68px] shrink-0 flex-col items-center text-center sm:w-[76px]">
           <button
             type="button"
             onClick={() => {
@@ -511,37 +527,26 @@ export function MyNetworkStories({
               else setShowAddModal(true);
             }}
             aria-label={ownGroup ? 'View Your story' : 'Add to Your story'}
-            className="group relative flex flex-col items-center focus:outline-none"
+            className="group relative flex h-14 w-14 items-center justify-center transition duration-200 hover:scale-105 focus:outline-none sm:h-16 sm:w-16"
           >
-            <div
-              className={`rounded-full p-[2px] transition duration-200 group-hover:scale-105 ${
-                ownGroup
-                  ? ownGroup.hasUnseen
-                    ? 'border-2 border-[#00C8F5] ring-2 ring-[#00C8F5]/20'
-                    : 'border-2 border-slate-400 dark:border-zinc-500'
-                  : 'border-2 border-slate-300 dark:border-zinc-700'
-              }`}
-            >
-              {currentUser.avatarUrl ? (
-                <img
-                  src={currentUser.avatarUrl}
-                  alt={currentUser.fullName}
-                  draggable={false}
-                  className="h-12 w-12 rounded-full object-cover sm:h-14 sm:w-14"
-                />
-              ) : (
-                <div
-                  className={`flex h-12 w-12 items-center justify-center rounded-full text-xs font-bold sm:h-14 sm:w-14 ${getAvatarTone(currentUser.id || currentUser.username)}`}
-                >
-                  {getInitials(currentUser.fullName)}
-                </div>
-              )}
-            </div>
+            <SegmentedRing tone={ownGroup ? 'own-active' : 'own-inactive'} />
+            {currentUser.avatarUrl ? (
+              <img
+                src={currentUser.avatarUrl}
+                alt={currentUser.fullName}
+                draggable={false}
+                className="h-11 w-11 rounded-full object-cover sm:h-[52px] sm:w-[52px]"
+              />
+            ) : (
+              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-violet-500/15 text-xs font-bold text-[#9333EA] sm:h-[52px] sm:w-[52px] dark:bg-violet-500/20 dark:text-violet-200">
+                {getInitials(currentUser.fullName || currentUser.username)}
+              </div>
+            )}
 
             {!ownGroup && (
               <span
                 aria-hidden="true"
-                className="absolute bottom-0 right-0 flex h-[18px] w-[18px] items-center justify-center rounded-full border-2 border-white bg-[#00C8F5] text-slate-950 shadow-sm dark:border-[#101010]"
+                className="absolute bottom-0 right-0 flex h-[18px] w-[18px] items-center justify-center rounded-full border-2 border-white bg-[#A855F7] text-white shadow-sm dark:border-[#101010]"
               >
                 <Plus className="h-2.5 w-2.5" strokeWidth={3} />
               </span>
@@ -553,31 +558,21 @@ export function MyNetworkStories({
           </span>
         </div>
 
-        {/* 2. Up to 4 deterministic network member templates */}
-        {visibleOtherEntries.map((entry) => {
-          const ringClass =
+        {/* 2. ALL following & connected member templates (initials-only, segmented rings) */}
+        {allOtherEntries.map((entry) => {
+          const ringTone: SegmentedRingTone =
             entry.kind === 'active'
               ? entry.group.hasUnseen
-                ? 'border-2 border-[#00C8F5] ring-2 ring-[#00C8F5]/20'
-                : 'border-2 border-slate-400 dark:border-zinc-500'
-              : 'border-2 border-slate-300 group-hover:border-slate-400 dark:border-zinc-700 dark:group-hover:border-zinc-500';
+                ? 'unseen'
+                : 'viewed'
+              : 'inactive';
 
-          const avatarNode = (
-            <div className={`rounded-full p-[2px] transition duration-200 group-hover:scale-105 ${ringClass}`}>
-              {entry.avatarUrl ? (
-                <img
-                  src={entry.avatarUrl}
-                  alt={entry.username}
-                  draggable={false}
-                  className="h-12 w-12 rounded-full object-cover sm:h-14 sm:w-14"
-                />
-              ) : (
-                <div
-                  className={`flex h-12 w-12 items-center justify-center rounded-full text-xs font-bold sm:h-14 sm:w-14 ${getAvatarTone(entry.id || entry.username)}`}
-                >
-                  {getInitials(entry.fullName || entry.username)}
-                </div>
-              )}
+          const circleNode = (
+            <div className="relative flex h-14 w-14 items-center justify-center transition duration-200 group-hover:scale-105 sm:h-16 sm:w-16">
+              <SegmentedRing tone={ringTone} />
+              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold tracking-wide text-slate-800 sm:h-[52px] sm:w-[52px] dark:bg-[#16161a] dark:text-zinc-100">
+                {getInitials(entry.fullName || entry.username)}
+              </div>
             </div>
           );
 
@@ -591,9 +586,9 @@ export function MyNetworkStories({
                   openGroup(entry.groupIndex, 0);
                 }}
                 aria-label={`View @${entry.username}'s story`}
-                className="group flex w-[68px] shrink-0 flex-col items-center text-center focus:outline-none sm:w-[74px]"
+                className="group flex w-[68px] shrink-0 flex-col items-center text-center focus:outline-none sm:w-[76px]"
               >
-                {avatarNode}
+                {circleNode}
                 <span className="mt-2 w-full truncate text-[11px] font-medium text-slate-900 dark:text-zinc-100">
                   @{entry.username}
                 </span>
@@ -609,9 +604,9 @@ export function MyNetworkStories({
                 if (dragStateRef.current.moved) e.preventDefault();
               }}
               aria-label={`Open @${entry.username}'s profile`}
-              className="group flex w-[68px] shrink-0 flex-col items-center text-center focus:outline-none sm:w-[74px]"
+              className="group flex w-[68px] shrink-0 flex-col items-center text-center focus:outline-none sm:w-[76px]"
             >
-              {avatarNode}
+              {circleNode}
               <span className="mt-2 w-full truncate text-[11px] font-medium text-slate-600 dark:text-zinc-400">
                 @{entry.username}
               </span>
@@ -620,11 +615,11 @@ export function MyNetworkStories({
         })}
 
         {/* Empty network guidance when user has no connections or following yet */}
-        {visibleOtherEntries.length === 0 && (
+        {allOtherEntries.length === 0 && (
           <div className="flex min-w-[180px] items-center self-center px-1 text-xs text-slate-500 dark:text-zinc-400">
             <span>
               Connect with people to see their stories here.{' '}
-              <Link to="/app/explore?tab=freelancers" className="font-semibold text-[#00C8F5] hover:underline">
+              <Link to="/app/explore?tab=freelancers" className="font-semibold text-[#A855F7] hover:underline">
                 Discover
               </Link>
             </span>
