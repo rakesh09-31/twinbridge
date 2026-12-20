@@ -677,3 +677,56 @@ def test_client_discovery_prioritizes_design_and_app_preferences_before_hobbies(
     assert CLIENT_DISCOVERY_CATEGORIES.index("design_preferences") < CLIENT_DISCOVERY_CATEGORIES.index("hobbies")
     assert CLIENT_DISCOVERY_CATEGORIES.index("preferred_websites_and_apps") < CLIENT_DISCOVERY_CATEGORIES.index("hobbies")
     assert CLIENT_DISCOVERY_CATEGORIES.index("project_priorities") < CLIENT_DISCOVERY_CATEGORIES.index("personal_interests")
+
+
+@pytest.mark.anyio
+async def test_gemini_stream_timeout_before_first_chunk_falls_back_to_generate_content() -> None:
+    hits: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        hits.append(url)
+        if ":streamGenerateContent" in url:
+            raise httpx.ReadTimeout("Simulated slow first token")
+        if ":generateContent" in url:
+            return httpx.Response(
+                200,
+                json={"candidates": [{"content": {"parts": [{"text": "Recovered after stream timeout"}]}}]},
+            )
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = GeminiProvider(_make_gemini_settings(gemini_timeout=45.0), http_client=client)
+        chunks = [c async for c in provider.stream_chat(system_prompt="s", messages=[{"role": "user", "content": "hi"}])]
+
+    assert "".join(chunks) == "Recovered after stream timeout"
+    assert sum(":streamGenerateContent" in u for u in hits) == 1
+    assert sum(":generateContent" in u for u in hits) == 1
+
+
+@pytest.mark.anyio
+async def test_gemini_stream_timeout_after_first_chunk_never_retries() -> None:
+    hits: list[str] = []
+
+    class SlowAfterFirstChunk(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'data: {"candidates":[{"content":{"parts":[{"text":"First chunk "}]}}]}\n\n'
+            raise httpx.ReadTimeout("Mid-stream stall")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        hits.append(str(request.url))
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            stream=SlowAfterFirstChunk(),
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = GeminiProvider(_make_gemini_settings(gemini_timeout=45.0), http_client=client)
+        received: list[str] = []
+        with pytest.raises(RuntimeError, match="timed out during read"):
+            async for piece in provider.stream_chat(system_prompt="s", messages=[{"role": "user", "content": "hi"}]):
+                received.append(piece)
+
+    assert received == ["First chunk "]
+    assert len(hits) == 1  # NEVER retried or fell back after emitting first chunk

@@ -309,6 +309,19 @@ def _extract_safe_upstream_error_info(
     return info
 
 
+def _timeout_phase_label(exc: httpx.TimeoutException) -> str:
+    """Return the exact httpx timeout phase ('connect', 'read', 'write', 'pool', or 'timeout')."""
+    if isinstance(exc, httpx.ConnectTimeout):
+        return "connect"
+    if isinstance(exc, httpx.ReadTimeout):
+        return "read"
+    if isinstance(exc, httpx.WriteTimeout):
+        return "write"
+    if isinstance(exc, httpx.PoolTimeout):
+        return "pool"
+    return "timeout"
+
+
 def _make_httpx_timeout(total_seconds: float) -> httpx.Timeout:
     """Build explicit connect/read/write/pool timeouts so TCP stalls fail fast."""
     read_s = max(1.0, float(total_seconds))
@@ -685,14 +698,23 @@ class GeminiProvider:
         async def _stream_with_client(client: httpx.AsyncClient) -> AsyncIterator[str]:
             nonlocal last_stream_err
             last_status: int | None = None
+            timed_out_before_chunk = False
+            # Reserve budget so a single slow primary stream attempt cannot consume the entire 45s deadline
+            # and starve non-streaming generateContent / GEMINI_FALLBACK_MODEL recovery.
+            primary_stream_cap = min(total_budget, 20.0) if total_budget >= 25.0 else total_budget
+
             for attempt in range(_MAX_GEMINI_RETRIES + 1):
                 elapsed = time.monotonic() - started
                 remaining = total_budget - elapsed
                 if remaining <= 1.0:
                     raise RuntimeError(f"AI model streaming request timed out after {int(effective_timeout)}s.")
-                attempt_timeout = _make_httpx_timeout(min(effective_timeout, remaining))
+                attempt_timeout = _make_httpx_timeout(min(remaining, primary_stream_cap))
                 yielded_any = False
                 retry_delay: float | None = None
+                attempt_started = time.monotonic()
+                connect_ms: int | None = None
+                ttft_ms: int | None = None
+                req_id = ""
                 try:
                     async with client.stream(
                         "POST",
@@ -701,6 +723,12 @@ class GeminiProvider:
                         json=payload,
                         timeout=attempt_timeout,
                     ) as resp:
+                        connect_ms = int((time.monotonic() - attempt_started) * 1000)
+                        req_id = str(
+                            resp.headers.get("x-goog-request-id")
+                            or resp.headers.get("request-id")
+                            or ""
+                        )[:80]
                         last_status = resp.status_code
                         if resp.status_code != 200:
                             raw_bytes = await resp.aread()
@@ -711,46 +739,69 @@ class GeminiProvider:
                                 retry_after = _parse_retry_after(resp.headers.get("retry-after"))
                                 retry_delay = _compute_backoff_delay(attempt, retry_after)
                                 logger.warning(
-                                    "Gemini stream transient error (model=%s, attempt=%d/%d, elapsed_ms=%d, meta=%s); retrying in %.2fs.",
+                                    "Gemini stream transient error (model=%s, attempt=%d/%d, connect_ms=%d, elapsed_ms=%d, req_id=%s, meta=%s); retrying in %.2fs.",
                                     self.model,
                                     attempt + 1,
                                     _MAX_GEMINI_RETRIES + 1,
+                                    connect_ms,
                                     int((time.monotonic() - started) * 1000),
+                                    req_id,
                                     meta,
                                     retry_delay,
                                 )
                             else:
                                 logger.warning(
-                                    "Gemini stream failed (model=%s, attempt=%d/%d, elapsed_ms=%d, prompt_chars=%d, meta=%s).",
+                                    "Gemini stream failed (model=%s, attempt=%d/%d, connect_ms=%d, elapsed_ms=%d, prompt_chars=%d, req_id=%s, meta=%s).",
                                     self.model,
                                     attempt + 1,
                                     _MAX_GEMINI_RETRIES + 1,
+                                    connect_ms,
                                     int((time.monotonic() - started) * 1000),
                                     prompt_chars,
+                                    req_id,
                                     meta,
                                 )
                                 break
                         else:
                             async for piece in _iter_sse(resp):
+                                if ttft_ms is None:
+                                    ttft_ms = int((time.monotonic() - attempt_started) * 1000)
                                 yielded_any = True
                                 yield piece
                             logger.info(
-                                "Gemini stream ok (model=%s, attempt=%d, duration_ms=%d, prompt_chars=%d).",
+                                "Gemini stream ok (model=%s, attempt=%d, connect_ms=%d, ttft_ms=%s, total_ms=%d, prompt_chars=%d, req_id=%s).",
                                 self.model,
                                 attempt + 1,
+                                connect_ms,
+                                ttft_ms,
                                 int((time.monotonic() - started) * 1000),
                                 prompt_chars,
+                                req_id,
                             )
                             return
                 except httpx.TimeoutException as exc:
+                    phase = _timeout_phase_label(exc)
+                    elapsed_ms = int((time.monotonic() - started) * 1000)
                     logger.warning(
-                        "Gemini stream timed out (model=%s, attempt=%d, elapsed_ms=%d, prompt_chars=%d).",
+                        "Gemini stream timeout (model=%s, attempt=%d, phase=%s, yielded=%s, connect_ms=%s, ttft_ms=%s, elapsed_ms=%d, prompt_chars=%d, req_id=%s).",
                         self.model,
                         attempt + 1,
-                        int((time.monotonic() - started) * 1000),
+                        phase,
+                        yielded_any,
+                        connect_ms,
+                        ttft_ms,
+                        elapsed_ms,
                         prompt_chars,
+                        req_id,
                     )
-                    raise RuntimeError(f"AI model streaming request timed out after {int(effective_timeout)}s.") from exc
+                    if yielded_any:
+                        # Never retry or fall back once partial chunks have already been delivered.
+                        raise RuntimeError(
+                            f"AI model streaming timed out during {phase} after {elapsed_ms // 1000}s."
+                        ) from exc
+                    timed_out_before_chunk = True
+                    last_stream_err = f"AI model streaming request timed out during {phase} ({elapsed_ms // 1000}s)."
+                    break
                 except httpx.HTTPError as exc:
                     last_stream_err = "Gemini API streaming connection failed."
                     if yielded_any or attempt >= _MAX_GEMINI_RETRIES:
@@ -772,14 +823,16 @@ class GeminiProvider:
                     await asyncio.sleep(retry_delay)
                     continue
 
-            # If streaming failed BEFORE any chunk was yielded due to transient/unavailable upstream error,
-            # attempt a single non-streaming generateContent call (and configured fallback_model if set).
+            # If streaming failed BEFORE any chunk was yielded due to transient/unavailable error OR timeout,
+            # attempt a non-streaming generateContent call (and configured fallback_model if set) with remaining budget.
             remaining_after_stream = total_budget - (time.monotonic() - started)
-            if last_status in (_RETRYABLE_STATUS_CODES | {404}) and remaining_after_stream > 2.0:
+            can_fallback = timed_out_before_chunk or last_status in (_RETRYABLE_STATUS_CODES | {404})
+            if can_fallback and remaining_after_stream > 2.0:
                 logger.warning(
-                    "Gemini streamGenerateContent unavailable (model=%s, status=%s); attempting non-streaming generateContent fallback (remaining=%.1fs).",
+                    "Gemini streamGenerateContent unavailable (model=%s, status=%s, timed_out_before_chunk=%s); attempting non-streaming generateContent fallback (remaining=%.1fs).",
                     self.model,
                     last_status,
+                    timed_out_before_chunk,
                     remaining_after_stream,
                 )
                 fallback_res = await self.chat(
