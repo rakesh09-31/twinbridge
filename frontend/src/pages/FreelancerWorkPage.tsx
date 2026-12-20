@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type ChangeEvent } from 'react';
-import { Briefcase, ExternalLink, Loader2, MessageSquare, Paperclip } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import { Briefcase, ExternalLink, Loader2, MessageSquare, Paperclip, Search, User } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { PortalLayout } from '../components/PortalLayout';
 import { useAuth } from '../contexts/AuthContext';
@@ -28,6 +28,10 @@ export function FreelancerWorkPage() {
   const { session } = useAuth();
   const navigate = useNavigate();
   const [projects, setProjects] = useState<ExploreProjectItem[]>([]);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [typeFilter, setTypeFilter] = useState('all');
+  const [sortBy, setSortBy] = useState<'updated' | 'deadline'>('updated');
   const [openingChatId, setOpeningChatId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -54,6 +58,37 @@ export function FreelancerWorkPage() {
   useEffect(() => {
     void loadWork();
   }, [loadWork]);
+
+  const projectTypes = useMemo(() => {
+    const types = new Set<string>(['all']);
+    for (const p of projects) {
+      if (p.category && p.category.trim()) types.add(p.category.trim());
+    }
+    return Array.from(types);
+  }, [projects]);
+
+  const displayedProjects = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    const filtered = projects.filter((p) => {
+      if (statusFilter !== 'all' && p.status !== statusFilter && p.invitation_status !== statusFilter) {
+        return false;
+      }
+      if (typeFilter !== 'all' && (p.category || '').trim().toLowerCase() !== typeFilter.toLowerCase()) {
+        return false;
+      }
+      if (!needle) return true;
+      const clientText = `${p.client_profile?.full_name || ''} ${p.client_profile?.username || ''}`;
+      return `${p.project_title} ${p.description} ${p.category} ${clientText}`.toLowerCase().includes(needle);
+    });
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'deadline') {
+        const ad = a.deadline ? new Date(a.deadline).getTime() : Number.POSITIVE_INFINITY;
+        const bd = b.deadline ? new Date(b.deadline).getTime() : Number.POSITIVE_INFINITY;
+        return ad - bd;
+      }
+      return (b.updated_at || b.created_at || '').localeCompare(a.updated_at || a.created_at || '');
+    });
+  }, [projects, search, sortBy, statusFilter, typeFilter]);
 
   const openDetail = async (projectId: string) => {
     if (!session?.access_token) return;
@@ -130,6 +165,55 @@ export function FreelancerWorkPage() {
         </div>
       )}
 
+      {!loading && projects.length > 0 && (
+        <section className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#242424] dark:bg-[#101010]">
+          <div className="relative min-w-[200px] flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by project name, type, or client..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs text-slate-900 outline-none focus:border-[#B85CFF] dark:border-[#242424] dark:bg-[#151515] dark:text-white"
+            />
+          </div>
+          <select
+            aria-label="Filter by status"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-900 dark:border-[#242424] dark:bg-[#151515] dark:text-white"
+          >
+            <option value="all">All Statuses</option>
+            <option value="invited">Awaiting Acceptance</option>
+            <option value="accepted">Accepted</option>
+            <option value="active">Active</option>
+            <option value="in_review">In Review</option>
+            <option value="completed">Completed</option>
+          </select>
+          <select
+            aria-label="Filter by project type"
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-900 dark:border-[#242424] dark:bg-[#151515] dark:text-white"
+          >
+            {projectTypes.map((t) => (
+              <option key={t} value={t}>
+                {t === 'all' ? 'All Types' : t}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Sort projects"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as 'updated' | 'deadline')}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-900 dark:border-[#242424] dark:bg-[#151515] dark:text-white"
+          >
+            <option value="updated">Recently Updated</option>
+            <option value="deadline">Deadline Soonest</option>
+          </select>
+        </section>
+      )}
+
       {loading ? (
         <div className="flex items-center justify-center rounded-2xl border border-sky-200/80 bg-white py-14 text-xs text-slate-500 dark:border-slate-800 dark:bg-[#0F1E36]">
           <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading your invitations and projects...
@@ -151,24 +235,57 @@ export function FreelancerWorkPage() {
       ) : (
         <div className="grid gap-6 lg:grid-cols-5">
           <div className="space-y-3 lg:col-span-2">
-            {projects.map((proj) => (
+            {displayedProjects.map((proj) => (
               <div
                 key={proj.id}
-                className={`rounded-2xl border bg-white p-4 shadow-sm transition dark:bg-[#0F1E36] ${
+                className={`rounded-2xl border bg-white p-4 shadow-sm transition dark:bg-[#101010] ${
                   activeDetail?.project.id === proj.id
-                    ? 'border-blue-500 ring-2 ring-blue-500/20'
-                    : 'border-sky-200/80 dark:border-slate-800'
+                    ? 'border-[#B85CFF] ring-2 ring-[#B85CFF]/20'
+                    : 'border-slate-200 dark:border-[#242424]'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <h2 className="text-sm font-bold text-[#0B1F3A] dark:text-white">{proj.project_title}</h2>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">{proj.project_title}</h2>
                   {proj.invitation_status && (
                     <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize ${getInvitationStatusBadge(proj.invitation_status)}`}>
                       {proj.invitation_status}
                     </span>
                   )}
                 </div>
-                <p className="mt-1 line-clamp-2 text-xs text-slate-600 dark:text-slate-300">{proj.description}</p>
+
+                {/* Client Identity */}
+                {proj.client_profile && (
+                  <div className="mt-2 flex items-center gap-2 text-[11px] text-slate-600 dark:text-zinc-300">
+                    {proj.client_profile.avatar_url ? (
+                      <img
+                        src={proj.client_profile.avatar_url}
+                        alt={proj.client_profile.full_name || proj.client_profile.username || 'Client'}
+                        className="h-5 w-5 rounded-full object-cover"
+                      />
+                    ) : (
+                      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#00C8F5]/20 text-[9px] font-bold text-[#00C8F5]">
+                        <User className="h-3 w-3" />
+                      </span>
+                    )}
+                    <span className="truncate font-semibold">
+                      {proj.client_profile.full_name || proj.client_profile.username || 'Client'}
+                    </span>
+                    {proj.client_profile.username && (
+                      <span className="truncate text-[#00C8F5]">@{proj.client_profile.username}</span>
+                    )}
+                  </div>
+                )}
+
+                <p className="mt-1.5 line-clamp-2 text-xs text-slate-600 dark:text-slate-300">{proj.description}</p>
+                <div className="mt-2 flex flex-wrap gap-2 text-[10px] text-slate-500 dark:text-zinc-400">
+                  <span>Type: <strong className="text-slate-700 dark:text-zinc-200">{proj.category?.trim() || 'Not specified'}</strong></span>
+                  {proj.member_role && (
+                    <span>Role: <strong className="capitalize text-slate-700 dark:text-zinc-200">{proj.member_role}</strong></span>
+                  )}
+                  {proj.deadline && (
+                    <span>Due: <strong className="text-slate-700 dark:text-zinc-200">{formatDateShort(proj.deadline)}</strong></span>
+                  )}
+                </div>
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                   <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize ${getProjectStatusBadge(proj.status)}`}>
                     {proj.status.replace('_', ' ')}
@@ -218,6 +335,32 @@ export function FreelancerWorkPage() {
               </p>
             ) : (
               <div className="space-y-5">
+                {/* Client Identity Summary */}
+                {activeDetail.client_profile && (
+                  <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 dark:border-[#242424] dark:bg-[#151515]">
+                    {activeDetail.client_profile.avatar_url ? (
+                      <img
+                        src={activeDetail.client_profile.avatar_url}
+                        alt={activeDetail.client_profile.full_name || 'Client'}
+                        className="h-10 w-10 rounded-full object-cover"
+                      />
+                    ) : (
+                      <div className="tb-hero-gradient flex h-10 w-10 items-center justify-center rounded-full text-xs font-bold text-white">
+                        {(activeDetail.client_profile.full_name || activeDetail.client_profile.username || 'C').slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 dark:text-white">
+                        Client: {activeDetail.client_profile.full_name || activeDetail.client_profile.username || 'Client'}
+                      </p>
+                      <p className="truncate text-[11px] text-[#00C8F5]">
+                        {activeDetail.client_profile.username ? `@${activeDetail.client_profile.username}` : ''}
+                        {activeDetail.client_profile.location ? ` • ${activeDetail.client_profile.location}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h2 className="text-lg font-bold text-[#0B1F3A] dark:text-white">

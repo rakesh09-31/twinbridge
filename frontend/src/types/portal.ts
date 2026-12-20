@@ -5,6 +5,15 @@ export type SkillLevel = 'beginner' | 'intermediate' | 'advanced' | 'expert';
 export type RequirementPriority = 'low' | 'medium' | 'high' | 'critical';
 export type Phase3Bucket = 'profile-avatars' | 'project-attachments' | 'portfolio-media';
 
+export interface ProjectClientSummary {
+  id: string;
+  username?: string | null;
+  full_name?: string | null;
+  avatar_url?: string | null;
+  bio?: string | null;
+  location?: string | null;
+}
+
 export interface Project {
   id: string;
   client_id: string;
@@ -20,6 +29,7 @@ export interface Project {
   visibility: ProjectVisibility;
   created_at: string;
   updated_at: string;
+  assigned_freelancers?: ProjectMember[];
 }
 
 export interface ProjectRequirement {
@@ -48,6 +58,7 @@ export interface ProjectMember {
   updated_at: string;
   username?: string | null;
   full_name?: string | null;
+  avatar_url?: string | null;
   primary_skill?: string | null;
 }
 
@@ -55,6 +66,7 @@ export interface ProjectDetailResponse {
   project: Project;
   requirements: ProjectRequirement[];
   members: ProjectMember[];
+  client_profile?: ProjectClientSummary | null;
 }
 
 export interface ActivityLogItem {
@@ -105,6 +117,7 @@ export interface ExploreProjectItem extends Project {
   invitation_status: InvitationStatus | null;
   member_role: string | null;
   joined_at: string | null;
+  client_profile?: ProjectClientSummary | null;
 }
 
 export interface FreelancerSkill {

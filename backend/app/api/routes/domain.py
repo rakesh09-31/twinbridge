@@ -240,7 +240,7 @@ async def _enrich_member_public_identities(
         async with httpx.AsyncClient(timeout=10.0) as client:
             resp = await client.get(
                 f"{settings.supabase_url.rstrip('/')}/rest/v1/profiles",
-                params={"id": id_filter, "select": "id,username,full_name,primary_skill"},
+                params={"id": id_filter, "select": "id,username,full_name,avatar_url,primary_skill"},
                 headers=get_supabase_service_headers(settings),
             )
             if resp.status_code != 200:
@@ -257,9 +257,46 @@ async def _enrich_member_public_identities(
         if prof:
             copy["username"] = prof.get("username")
             copy["full_name"] = prof.get("full_name")
+            copy["avatar_url"] = prof.get("avatar_url")
             copy["primary_skill"] = prof.get("primary_skill")
         enriched.append(copy)
     return enriched
+
+
+async def _fetch_client_public_profiles(
+    client_ids: list[str],
+    settings: Settings,
+) -> dict[str, dict[str, Any]]:
+    """Batch-fetch non-sensitive public client profiles for authorized project lists."""
+    unique_ids = sorted({str(cid) for cid in client_ids if cid})
+    if not unique_ids or not settings.is_username_login_configured:
+        return {}
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.get(
+                f"{settings.supabase_url.rstrip('/')}/rest/v1/profiles",
+                params={
+                    "id": f"in.({','.join(unique_ids)})",
+                    "select": "id,username,full_name,avatar_url,bio,location",
+                },
+                headers=get_supabase_service_headers(settings),
+            )
+            if resp.status_code != 200 or not isinstance(resp.json(), list):
+                return {}
+            return {
+                str(r["id"]): {
+                    "id": r["id"],
+                    "username": r.get("username"),
+                    "full_name": r.get("full_name"),
+                    "avatar_url": r.get("avatar_url"),
+                    "bio": r.get("bio"),
+                    "location": r.get("location"),
+                }
+                for r in resp.json()
+                if isinstance(r, dict) and r.get("id")
+            }
+    except httpx.HTTPError:
+        return {}
 
 
 # ============================================================================
@@ -380,16 +417,49 @@ async def list_projects(
     rows = await supabase_user_request("GET", "projects", token, settings, params=params)
     if not isinstance(rows, list):
         return []
+
+    # Batch-enrich assigned freelancers for client/project cards (avoids N+1 queries)
+    pids = [str(p["id"]) for p in rows if isinstance(p, dict) and p.get("id")]
+    freelancers_by_proj: dict[str, list[dict[str, Any]]] = {}
+    if pids:
+        try:
+            member_rows = await supabase_user_request(
+                "GET",
+                "project_members",
+                token,
+                settings,
+                params={"project_id": f"in.({','.join(pids)})", "select": "*"},
+            )
+            if isinstance(member_rows, list) and member_rows:
+                enriched_members = await _enrich_member_public_identities(member_rows, settings)
+                for m in enriched_members:
+                    pid = str(m.get("project_id") or "")
+                    uid = str(m.get("user_id") or "")
+                    if pid and uid and m.get("member_role") != "client":
+                        freelancers_by_proj.setdefault(pid, []).append(m)
+        except HTTPException:
+            pass
+
+    enriched_rows: list[dict[str, Any]] = []
+    for p in rows:
+        pid = str(p.get("id") or "")
+        enriched_rows.append({**p, "assigned_freelancers": freelancers_by_proj.get(pid, [])})
+
     if search and search.strip():
         needle = search.strip().lower()
-        rows = [
+        enriched_rows = [
             p
-            for p in rows
+            for p in enriched_rows
             if needle in str(p.get("project_title", "")).lower()
             or needle in str(p.get("description", "")).lower()
             or needle in str(p.get("category", "")).lower()
+            or any(
+                needle in str(f.get("full_name", "")).lower()
+                or needle in str(f.get("username", "")).lower()
+                for f in p.get("assigned_freelancers", [])
+            )
         ]
-    return rows
+    return enriched_rows
 
 
 @router.post("/projects", status_code=status.HTTP_201_CREATED)
@@ -481,11 +551,14 @@ async def get_project_detail(
         params={"project_id": f"eq.{clean_id}", "select": "*", "order": "created_at.desc"},
     )
     member_list = await _enrich_member_public_identities(members if isinstance(members, list) else [], settings)
+    client_profiles = await _fetch_client_public_profiles([str(rows[0].get("client_id") or "")], settings)
+    client_profile = client_profiles.get(str(rows[0].get("client_id") or ""))
 
     return {
         "project": rows[0],
         "requirements": requirements if isinstance(requirements, list) else [],
         "members": member_list,
+        "client_profile": client_profile,
     }
 
 
@@ -869,8 +942,14 @@ async def explore_freelancer_projects(
     needle = search.strip().lower() if search and search.strip() else ""
     cat_filter = category.strip().lower() if category and category.strip() else ""
 
+    proj_rows = projects if isinstance(projects, list) else []
+    client_profiles = await _fetch_client_public_profiles(
+        [str(p.get("client_id") or "") for p in proj_rows if isinstance(p, dict)],
+        settings,
+    )
+
     results: list[dict[str, Any]] = []
-    for proj in projects if isinstance(projects, list) else []:
+    for proj in proj_rows:
         pid = str(proj.get("id", ""))
         membership = membership_map.get(pid)
         inv_status = membership.get("invitation_status") if membership else None
@@ -878,8 +957,13 @@ async def explore_freelancer_projects(
         if my_work_only and inv_status not in ("accepted", "invited"):
             continue
 
+        c_prof = client_profiles.get(str(proj.get("client_id") or ""))
         if needle:
-            haystack = f"{proj.get('project_title', '')} {proj.get('description', '')}".lower()
+            haystack = (
+                f"{proj.get('project_title', '')} {proj.get('description', '')} "
+                f"{proj.get('category', '')} {(c_prof or {}).get('full_name', '')} "
+                f"{(c_prof or {}).get('username', '')}"
+            ).lower()
             if needle not in haystack:
                 continue
 
@@ -893,6 +977,7 @@ async def explore_freelancer_projects(
                 "invitation_status": inv_status,
                 "member_role": membership.get("member_role") if membership else None,
                 "joined_at": membership.get("joined_at") if membership else None,
+                "client_profile": c_prof,
             }
         )
 
