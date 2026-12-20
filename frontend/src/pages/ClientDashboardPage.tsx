@@ -253,44 +253,36 @@ export function ClientDashboardPage() {
 
   return (
     <PortalLayout portalRole="client" wide>
-      {/* A. Welcome Banner with Gradient-Highlighted Username */}
-      <section className="relative overflow-hidden flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-[#242424] dark:bg-[#101010]">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -left-16 -top-16 h-40 w-40 rounded-full bg-gradient-to-tr from-[#A66AFF]/15 via-[#D65CF5]/10 to-[#00C8F5]/15 blur-3xl dark:from-[#A66AFF]/20 dark:via-[#D65CF5]/12 dark:to-[#00C8F5]/18"
-        />
-
-        <div className="relative z-10 flex min-w-0 items-center gap-3.5">
+      {/* A. Welcome Banner with Purple-Pink-Cyan Gradient */}
+      <section className="tb-hero-gradient tb-neon-glow flex flex-wrap items-center justify-between gap-4 rounded-3xl p-5 text-white shadow-lg sm:p-6">
+        <div className="flex min-w-0 items-center gap-3.5">
           {profile?.avatar_url ? (
             <img
               src={profile.avatar_url}
               alt={clientName}
-              className="h-14 w-14 shrink-0 rounded-full object-cover ring-2 ring-[#B85CFF]/50"
+              className="h-14 w-14 shrink-0 rounded-full object-cover ring-2 ring-white/50"
             />
           ) : (
-            <div className="tb-hero-gradient flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white shadow-sm">
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-white/20 text-sm font-bold text-white ring-2 ring-white/40">
               {getInitials(clientName)}
             </div>
           )}
           <div className="min-w-0">
-            <h1 className="truncate text-lg font-bold tracking-tight text-slate-900 sm:text-2xl dark:text-white">
-              Welcome back,{' '}
-              <span className="tb-gradient-text tb-welcome-glow font-extrabold">
-                @{username}
-              </span>
+            <h1 className="truncate text-lg font-bold tracking-tight text-white sm:text-2xl">
+              Welcome back, <span className="font-extrabold">@{username}</span>
             </h1>
-            <p className="mt-0.5 text-xs text-slate-500 sm:text-[13px] dark:text-[#A5A5A5]">
+            <p className="mt-0.5 text-xs text-white/90 sm:text-[13px]">
               {clientName} • Your network is growing. Stay connected with your freelancers.
             </p>
           </div>
         </div>
 
-        <div className="relative z-10 flex items-center gap-2">
+        <div className="flex items-center gap-2">
           <Link
             to="/app/notifications"
             title="Notifications"
             aria-label="Notifications"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-700 transition hover:border-[#B85CFF] dark:border-[#242424] dark:bg-[#151515] dark:text-white"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-white/15 text-white backdrop-blur transition hover:bg-white/25"
           >
             <Bell className="h-4 w-4" />
           </Link>
@@ -298,7 +290,7 @@ export function ClientDashboardPage() {
             to="/client/settings"
             title="Settings"
             aria-label="Settings"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-700 transition hover:border-[#B85CFF] dark:border-[#242424] dark:bg-[#151515] dark:text-white"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-white/15 text-white backdrop-blur transition hover:bg-white/25"
           >
             <Settings className="h-4 w-4" />
           </Link>

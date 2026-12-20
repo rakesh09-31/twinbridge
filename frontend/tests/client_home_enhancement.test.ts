@@ -14,7 +14,7 @@ function readSrc(relPath: string): string {
 
 test('ClientDashboardPage has gradient welcome banner, Your Connections heading, no repeated Connected badge, and realtime sorting', () => {
   const src = readSrc('pages/ClientDashboardPage.tsx');
-  assert.ok(src.includes('tb-gradient-text'));
+  assert.ok(src.includes('tb-hero-gradient'));
   assert.ok(src.includes('Your Connections ({connections.length})'));
   assert.ok(
     src.includes(
@@ -52,10 +52,9 @@ test('MyNetworkStories renders clean Instagram-style single Your story slot, hid
   assert.ok(src.includes('Discover →'));
   assert.equal(src.includes('MAX_VISIBLE_OTHER_MEMBERS'), false, 'Should display ALL connections without cap');
   assert.equal(src.includes('AVATAR_PALETTE'), false, 'Should not use colorful initials backgrounds');
-  assert.ok(src.includes('SegmentedRing'));
-  assert.ok(src.includes('strokeDasharray="23.8 2.2"'));
-  assert.ok(src.includes('{ownGroup && <SegmentedRing tone="own-active" />}'));
-  assert.ok(src.includes('{ringTone && <SegmentedRing tone={ringTone} />}'));
+  assert.ok(src.includes('ACTIVE_VIOLET_RING'));
+  assert.ok(src.includes('VIEWED_VIOLET_RING'));
+  assert.ok(src.includes('INACTIVE_NEUTRAL_RING'));
   assert.ok(src.includes('#A855F7'));
   assert.ok(src.includes('allOtherEntries.map'));
   assert.ok(src.includes('Connect with people to see their stories here.'));

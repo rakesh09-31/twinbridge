@@ -12,13 +12,13 @@ function readSrc(relPath: string): string {
   return fs.readFileSync(path.join(SRC_DIR, relPath), 'utf8');
 }
 
-test('MyNetworkStories renders violet Your story and all connections with segmented initials templates', () => {
+test('MyNetworkStories renders complete violet Your story ring and all connection templates with plus badges', () => {
   const src = readSrc('components/workspace/MyNetworkStories.tsx');
   assert.equal(src.includes('Suggested to share stories'), false);
   assert.equal(src.includes('MAX_VISIBLE_OTHER_MEMBERS'), false);
   assert.ok(src.includes('YOUR NETWORK'));
   assert.ok(src.includes('Discover →'));
-  assert.ok(src.includes('SegmentedRing'));
+  assert.ok(src.includes('ACTIVE_VIOLET_RING'));
   assert.ok(src.includes('Your story'));
   assert.ok(src.includes('@{entry.username}'));
 });

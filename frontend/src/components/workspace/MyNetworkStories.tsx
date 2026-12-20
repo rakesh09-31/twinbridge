@@ -64,35 +64,9 @@ interface MyNetworkStoriesProps {
 
 const STORY_AUTO_ADVANCE_MS = 6000;
 
-type SegmentedRingTone = 'own-active' | 'unseen' | 'viewed';
-
-function SegmentedRing({ tone }: { tone: SegmentedRingTone }) {
-  const strokeClass =
-    tone === 'own-active'
-      ? 'stroke-[#A855F7]'
-      : tone === 'unseen'
-        ? 'stroke-[#9333EA]'
-        : 'stroke-slate-400/70 dark:stroke-zinc-500/70';
-
-  return (
-    <svg
-      viewBox="0 0 64 64"
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-0 h-full w-full -rotate-90"
-    >
-      <circle
-        cx="32"
-        cy="32"
-        r="29.5"
-        fill="none"
-        strokeWidth={2}
-        strokeLinecap="round"
-        strokeDasharray="23.8 2.2"
-        className={`transition-colors duration-200 ${strokeClass}`}
-      />
-    </svg>
-  );
-}
+const ACTIVE_VIOLET_RING = 'bg-gradient-to-tr from-[#9333EA] via-[#D65CF5] to-[#A855F7] p-[2.5px]';
+const VIEWED_VIOLET_RING = 'bg-[#9333EA]/45 p-[2px]';
+const INACTIVE_NEUTRAL_RING = 'bg-slate-200 p-[1.5px] dark:bg-[#2a2a30]';
 
 function getInitials(name: string): string {
   return (
@@ -502,7 +476,7 @@ export function MyNetworkStories({
         </Link>
       </div>
 
-      {/* Horizontal single-row network templates: Your story (violet) + ALL connections (segmented initials) */}
+      {/* Horizontal single-row network templates: Your story (complete violet gradient circle) + ALL connections */}
       <div
         ref={scrollRef}
         onMouseDown={handleDragStart}
@@ -511,8 +485,8 @@ export function MyNetworkStories({
         onMouseLeave={handleDragEnd}
         className="story-scroll-container flex cursor-grab select-none items-start gap-4 sm:gap-5 active:cursor-grabbing"
       >
-        {/* 1. First item: ALWAYS the logged-in user's "Your story" (initials + violet plus when inactive; thin violet ring when active) */}
-        <div className="flex w-[68px] shrink-0 flex-col items-center text-center sm:w-[76px]">
+        {/* 1. First item: ALWAYS the logged-in user's "Your story" */}
+        <div className="flex w-[68px] shrink-0 flex-col items-center text-center sm:w-[74px]">
           <button
             type="button"
             onClick={() => {
@@ -521,58 +495,62 @@ export function MyNetworkStories({
               else setShowAddModal(true);
             }}
             aria-label={ownGroup ? 'View Your story' : 'Add to Your story'}
-            className="group relative flex h-14 w-14 items-center justify-center bg-transparent transition duration-200 hover:scale-105 focus:outline-none sm:h-16 sm:w-16"
+            className="group relative flex flex-col items-center focus:outline-none"
           >
-            {ownGroup && <SegmentedRing tone="own-active" />}
-            <span
-              className={`select-none text-sm font-semibold tracking-wide sm:text-base ${
-                ownGroup
-                  ? 'text-[#A855F7]'
-                  : 'text-slate-900 dark:text-white'
-              }`}
-            >
-              {getInitials(currentUser.fullName || currentUser.username)}
-            </span>
+            <div className={`rounded-full transition duration-200 group-hover:scale-105 ${ACTIVE_VIOLET_RING}`}>
+              {currentUser.avatarUrl ? (
+                <img
+                  src={currentUser.avatarUrl}
+                  alt={currentUser.fullName}
+                  draggable={false}
+                  className="h-12 w-12 rounded-full border-2 border-white object-cover sm:h-14 sm:w-14 dark:border-[#101010]"
+                />
+              ) : (
+                <div className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-white bg-gradient-to-tr from-[#9333EA] to-[#D65CF5] text-xs font-bold text-white sm:h-14 sm:w-14 dark:border-[#101010]">
+                  {getInitials(currentUser.fullName || currentUser.username)}
+                </div>
+              )}
+            </div>
 
             {!ownGroup && (
               <span
                 aria-hidden="true"
-                className="absolute bottom-1 right-1 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[#A855F7] text-white shadow-sm"
+                className="absolute -bottom-0.5 -right-0.5 flex h-[19px] w-[19px] items-center justify-center rounded-full border-2 border-white bg-[#A855F7] text-white shadow-sm dark:border-[#101010]"
               >
                 <Plus className="h-2.5 w-2.5" strokeWidth={3} />
               </span>
             )}
           </button>
 
-          <span className="mt-1.5 w-full truncate text-[11px] font-medium text-slate-800 dark:text-zinc-200">
+          <span className="mt-2 w-full truncate text-[11px] font-medium text-slate-800 dark:text-zinc-200">
             Your story
           </span>
         </div>
 
-        {/* 2. ALL following & connected member templates (initials only; thin violet ring ONLY when active story exists) */}
+        {/* 2. ALL following & connected member templates (neutral initials + violet plus when inactive; complete violet ring when active) */}
         {allOtherEntries.map((entry) => {
           const isActive = entry.kind === 'active';
-          const ringTone: SegmentedRingTone | null =
-            entry.kind === 'active'
-              ? entry.group.hasUnseen
-                ? 'unseen'
-                : 'viewed'
-              : null;
+          const ringClass = isActive
+            ? entry.group.hasUnseen
+              ? ACTIVE_VIOLET_RING
+              : VIEWED_VIOLET_RING
+            : INACTIVE_NEUTRAL_RING;
 
-          const circleNode = (
-            <div className="relative flex h-14 w-14 items-center justify-center bg-transparent transition duration-200 group-hover:scale-105 sm:h-16 sm:w-16">
-              {ringTone && <SegmentedRing tone={ringTone} />}
-              <span
-                className={`select-none text-sm font-semibold tracking-wide sm:text-base ${
-                  isActive
-                    ? entry.group.hasUnseen
-                      ? 'text-[#9333EA] dark:text-[#C084FC]'
-                      : 'text-slate-500 dark:text-zinc-400'
-                    : 'text-slate-900 dark:text-white'
-                }`}
-              >
-                {getInitials(entry.fullName || entry.username)}
-              </span>
+          const avatarNode = (
+            <div className="relative">
+              <div className={`rounded-full transition duration-200 group-hover:scale-105 ${ringClass}`}>
+                <div className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-white bg-slate-100 text-xs font-semibold tracking-wide text-slate-800 sm:h-14 sm:w-14 dark:border-[#101010] dark:bg-[#1a1a1f] dark:text-zinc-100">
+                  {getInitials(entry.fullName || entry.username)}
+                </div>
+              </div>
+              {!isActive && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -bottom-0.5 -right-0.5 flex h-[19px] w-[19px] items-center justify-center rounded-full border-2 border-white bg-[#A855F7] text-white shadow-sm dark:border-[#101010]"
+                >
+                  <Plus className="h-2.5 w-2.5" strokeWidth={3} />
+                </span>
+              )}
             </div>
           );
 
@@ -586,10 +564,10 @@ export function MyNetworkStories({
                   openGroup(entry.groupIndex, 0);
                 }}
                 aria-label={`View @${entry.username}'s story`}
-                className="group flex w-[68px] shrink-0 flex-col items-center text-center focus:outline-none sm:w-[76px]"
+                className="group flex w-[68px] shrink-0 flex-col items-center text-center focus:outline-none sm:w-[74px]"
               >
-                {circleNode}
-                <span className="mt-1.5 w-full truncate text-[11px] font-medium text-slate-900 dark:text-zinc-100">
+                {avatarNode}
+                <span className="mt-2 w-full truncate text-[11px] font-medium text-slate-900 dark:text-zinc-100">
                   @{entry.username}
                 </span>
               </button>
@@ -604,10 +582,10 @@ export function MyNetworkStories({
                 if (dragStateRef.current.moved) e.preventDefault();
               }}
               aria-label={`Open @${entry.username}'s profile`}
-              className="group flex w-[68px] shrink-0 flex-col items-center text-center focus:outline-none sm:w-[76px]"
+              className="group flex w-[68px] shrink-0 flex-col items-center text-center focus:outline-none sm:w-[74px]"
             >
-              {circleNode}
-              <span className="mt-1.5 w-full truncate text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+              {avatarNode}
+              <span className="mt-2 w-full truncate text-[11px] font-medium text-slate-600 dark:text-zinc-400">
                 @{entry.username}
               </span>
             </Link>
