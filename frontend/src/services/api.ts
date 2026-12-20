@@ -1023,15 +1023,25 @@ async function consumeAuthorizedNdjsonStream<
     for (const rawLine of lines) {
       const line = rawLine.trim();
       if (!line) continue;
-      const parsed = JSON.parse(line) as import('../types/aiTwin').NdjsonStreamChunk<TMessage, TConversation>;
+      let parsed: import('../types/aiTwin').NdjsonStreamChunk<TMessage, TConversation>;
+      try {
+        parsed = JSON.parse(line) as import('../types/aiTwin').NdjsonStreamChunk<TMessage, TConversation>;
+      } catch {
+        continue;
+      }
       onChunk(parsed);
       if (parsed.done) terminal = parsed;
     }
   }
-  if (buffer.trim()) {
-    const parsed = JSON.parse(buffer.trim()) as import('../types/aiTwin').NdjsonStreamChunk<TMessage, TConversation>;
-    onChunk(parsed);
-    if (parsed.done) terminal = parsed;
+  const trailing = buffer.trim();
+  if (trailing) {
+    try {
+      const parsed = JSON.parse(trailing) as import('../types/aiTwin').NdjsonStreamChunk<TMessage, TConversation>;
+      onChunk(parsed);
+      if (parsed.done) terminal = parsed;
+    } catch {
+      // Ignore incomplete trailing fragment if valid chunks were already delivered
+    }
   }
   return terminal;
 }

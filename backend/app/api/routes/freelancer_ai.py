@@ -881,34 +881,39 @@ async def stream_chat_with_freelancer_ai(
 
                 learned_count = 0
                 answered = list(disc_state.get("answered_categories") or [])
+                saved_disc = disc_state
+                ai_msg_rows: list[dict[str, Any]] = []
                 if ai_available and final_text and not cmd:
                     if disc_state.get("last_question_category") and len(payload.message.strip().split()) >= 2:
                         lcat = str(disc_state["last_question_category"])
                         if lcat not in answered:
                             answered.append(lcat)
-                    for sig in extract_deterministic_signals(payload.message, owner_role="freelancer")[:3]:
-                        row = await insert_freelancer_memory(
-                            freelancer_id=current_user.id,
-                            project_id=project["id"] if project else None,
-                            category=sig["category"],
-                            title=sig["category"].replace("_", " ").title(),
-                            content=sig["content"],
-                            source_type="freelancer_ai_chat",
-                            evidence=f"Freelancer streaming chat: {payload.message.strip()[:200]}",
-                            confidence=sig["confidence"],
-                            is_approved=False,
-                            source_conversation_id=str(clean_cid) if clean_cid else None,
-                            existing_memories=existing_f_mems,
-                            token=token,
-                            settings=settings,
-                            db_fn=supabase_user_request,
-                        )
-                        if row:
-                            existing_f_mems.insert(0, row)
-                            learned_count += 1
-                        cat, _ = map_freelancer_category(sig["category"])
-                        if cat not in answered:
-                            answered.append(cat)
+                    try:
+                        for sig in extract_deterministic_signals(payload.message, owner_role="freelancer")[:3]:
+                            row = await insert_freelancer_memory(
+                                freelancer_id=current_user.id,
+                                project_id=project["id"] if project else None,
+                                category=sig["category"],
+                                title=sig["category"].replace("_", " ").title(),
+                                content=sig["content"],
+                                source_type="freelancer_ai_chat",
+                                evidence=f"Freelancer streaming chat: {payload.message.strip()[:200]}",
+                                confidence=sig["confidence"],
+                                is_approved=False,
+                                source_conversation_id=str(clean_cid) if clean_cid else None,
+                                existing_memories=existing_f_mems,
+                                token=token,
+                                settings=settings,
+                                db_fn=supabase_user_request,
+                            )
+                            if row:
+                                existing_f_mems.insert(0, row)
+                                learned_count += 1
+                            cat, _ = map_freelancer_category(sig["category"])
+                            if cat not in answered:
+                                answered.append(cat)
+                    except Exception:
+                        pass
 
                 asked = list(disc_state.get("asked_questions") or [])
                 if disc_state.get("status") == "active" and "?" in final_text:
@@ -924,14 +929,17 @@ async def stream_chat_with_freelancer_ai(
                     disc_state["last_question_text"] = None
                 disc_state["answered_categories"] = answered
                 disc_state["asked_questions"] = asked[-30:]
-                saved_disc = await save_discovery_state(
-                    user_id=current_user.id,
-                    owner_role="freelancer",
-                    state=disc_state,
-                    token=token,
-                    settings=settings,
-                    db_fn=supabase_user_request,
-                )
+                try:
+                    saved_disc = await save_discovery_state(
+                        user_id=current_user.id,
+                        owner_role="freelancer",
+                        state=disc_state,
+                        token=token,
+                        settings=settings,
+                        db_fn=supabase_user_request,
+                    )
+                except Exception:
+                    saved_disc = disc_state
 
                 saved_content = (
                     final_text
@@ -939,23 +947,26 @@ async def stream_chat_with_freelancer_ai(
                     else f"Freelancer AI Assistant is currently unavailable: {err_msg or 'Unable to reach AI service.'}"
                 )
                 code_check = OrvynAdapter.validate_python_code(saved_content)
-                ai_msg_rows = await supabase_user_request(
-                    "POST",
-                    "freelancer_ai_messages",
-                    token,
-                    settings,
-                    json_body={
-                        "conversation_id": clean_cid,
-                        "freelancer_id": current_user.id,
-                        "project_id": project["id"] if project else None,
-                        "sender_role": "freelancer_ai_assistant",
-                        "content": saved_content,
-                        "model_name": evt.get("model"),
-                        "status": "completed" if (ai_available and final_text) else "ai_unavailable",
-                        "metadata": {"orvyn_intent": routing.intent, "streamed": True, "code_validation": code_check},
-                    },
-                    prefer="return=representation",
-                )
+                try:
+                    ai_msg_rows = await supabase_user_request(
+                        "POST",
+                        "freelancer_ai_messages",
+                        token,
+                        settings,
+                        json_body={
+                            "conversation_id": clean_cid,
+                            "freelancer_id": current_user.id,
+                            "project_id": project["id"] if project else None,
+                            "sender_role": "freelancer_ai_assistant",
+                            "content": saved_content,
+                            "model_name": evt.get("model"),
+                            "status": "completed" if (ai_available and final_text) else "ai_unavailable",
+                            "metadata": {"orvyn_intent": routing.intent, "streamed": True, "code_validation": code_check},
+                        },
+                        prefer="return=representation",
+                    )
+                except Exception:
+                    ai_msg_rows = []
                 terminal = {
                     **evt,
                     "conversation": conv,

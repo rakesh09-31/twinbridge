@@ -1225,14 +1225,17 @@ async def stream_chat_with_client_ai_twin(
                     discovery_state["last_question_text"] = None
                 discovery_state["answered_categories"] = answered
                 discovery_state["asked_questions"] = asked[-30:]
-                saved_disc = await save_discovery_state(
-                    user_id=current_user.id,
-                    owner_role="client",
-                    state=discovery_state,
-                    token=token,
-                    settings=settings,
-                    db_fn=supabase_user_request,
-                )
+                try:
+                    saved_disc = await save_discovery_state(
+                        user_id=current_user.id,
+                        owner_role="client",
+                        state=discovery_state,
+                        token=token,
+                        settings=settings,
+                        db_fn=supabase_user_request,
+                    )
+                except Exception:
+                    saved_disc = discovery_state
                 updated_progress = build_discovery_progress_summary(
                     memories=memories, discovery_state=saved_disc, owner_role="client"
                 )
@@ -1242,37 +1245,41 @@ async def stream_chat_with_client_ai_twin(
                     if (ai_available and final_text)
                     else f"Client AI Twin is currently unavailable: {err_msg or 'Unable to reach AI service.'}"
                 )
-                if is_jsonb_fallback:
-                    ai_msg_rows = [
-                        await _append_general_personal_message(
-                            client_id=current_user.id,
-                            sender_role="client_ai_twin",
-                            content=saved_content,
-                            status_val="completed" if (ai_available and final_text) else "ai_unavailable",
-                            model_name=evt.get("model"),
-                            metadata={"orvyn_intent": routing.intent, "streamed": True},
-                            token=token,
-                            settings=settings,
+                ai_msg_rows: list[dict[str, Any]] = []
+                try:
+                    if is_jsonb_fallback:
+                        ai_msg_rows = [
+                            await _append_general_personal_message(
+                                client_id=current_user.id,
+                                sender_role="client_ai_twin",
+                                content=saved_content,
+                                status_val="completed" if (ai_available and final_text) else "ai_unavailable",
+                                model_name=evt.get("model"),
+                                metadata={"orvyn_intent": routing.intent, "streamed": True},
+                                token=token,
+                                settings=settings,
+                            )
+                        ]
+                    else:
+                        ai_msg_rows = await supabase_user_request(
+                            "POST",
+                            "client_ai_messages",
+                            token,
+                            settings,
+                            json_body={
+                                "conversation_id": clean_cid,
+                                "client_id": current_user.id,
+                                "project_id": pid,
+                                "sender_role": "client_ai_twin",
+                                "content": saved_content,
+                                "model_name": evt.get("model"),
+                                "status": "completed" if (ai_available and final_text) else "ai_unavailable",
+                                "metadata": {"orvyn_intent": routing.intent, "streamed": True},
+                            },
+                            prefer="return=representation",
                         )
-                    ]
-                else:
-                    ai_msg_rows = await supabase_user_request(
-                        "POST",
-                        "client_ai_messages",
-                        token,
-                        settings,
-                        json_body={
-                            "conversation_id": clean_cid,
-                            "client_id": current_user.id,
-                            "project_id": pid,
-                            "sender_role": "client_ai_twin",
-                            "content": saved_content,
-                            "model_name": evt.get("model"),
-                            "status": "completed" if (ai_available and final_text) else "ai_unavailable",
-                            "metadata": {"orvyn_intent": routing.intent, "streamed": True},
-                        },
-                        prefer="return=representation",
-                    )
+                except Exception:
+                    ai_msg_rows = []
                 terminal = {
                     **evt,
                     "conversation": conv,

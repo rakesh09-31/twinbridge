@@ -310,3 +310,99 @@ async def test_gemini_health_check_and_services_use_provider_factory() -> None:
         )
         assert orvyn_res.ai_available is True
         assert orvyn_res.model == DEFAULT_GEMINI_MODEL
+
+
+@pytest.mark.anyio
+async def test_gemini_retries_transient_503_with_retry_after_and_recovers(monkeypatch) -> None:
+    calls = {"count": 0}
+    sleeps: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    monkeypatch.setattr("app.services.ai_provider.asyncio.sleep", fake_sleep)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        calls["count"] += 1
+        if calls["count"] == 1:
+            return httpx.Response(503, headers={"Retry-After": "1"}, json={"error": {"message": "Overloaded"}})
+        return httpx.Response(
+            200,
+            json={"candidates": [{"content": {"parts": [{"text": "Recovered after 503!"}]}}]},
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = GeminiProvider(_make_gemini_settings(), http_client=client)
+        res = await provider.chat(system_prompt="s", messages=[{"role": "user", "content": "hi"}])
+
+    assert res.available is True
+    assert res.content == "Recovered after 503!"
+    assert calls["count"] == 2
+    assert sleeps == [1.0]
+
+
+@pytest.mark.anyio
+async def test_gemini_exhausts_max_two_retries_on_persistent_503_and_does_not_retry_403(monkeypatch) -> None:
+    sleeps: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    monkeypatch.setattr("app.services.ai_provider.asyncio.sleep", fake_sleep)
+
+    count_503 = {"n": 0}
+
+    def always_503(_request: httpx.Request) -> httpx.Response:
+        count_503["n"] += 1
+        return httpx.Response(503, json={"error": {"message": "Unavailable"}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(always_503)) as client:
+        provider = GeminiProvider(_make_gemini_settings(), http_client=client)
+        res = await provider.chat(system_prompt="s", messages=[{"role": "user", "content": "hi"}])
+
+    assert res.available is False
+    assert "503" in (res.error or "")
+    assert count_503["n"] == 3  # 1 initial + 2 retries
+    assert len(sleeps) == 2
+
+    count_403 = {"n": 0}
+    sleeps.clear()
+
+    def always_403(_request: httpx.Request) -> httpx.Response:
+        count_403["n"] += 1
+        return httpx.Response(403, json={"error": {"message": "Invalid key"}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(always_403)) as client:
+        provider = GeminiProvider(_make_gemini_settings(), http_client=client)
+        res = await provider.chat(system_prompt="s", messages=[{"role": "user", "content": "hi"}])
+
+    assert res.available is False
+    assert count_403["n"] == 1  # permanent error never retried
+    assert sleeps == []
+
+
+@pytest.mark.anyio
+async def test_gemini_stream_chat_retries_transient_503_before_first_chunk(monkeypatch) -> None:
+    sleeps: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    monkeypatch.setattr("app.services.ai_provider.asyncio.sleep", fake_sleep)
+
+    calls = {"n": 0}
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return httpx.Response(503, json={"error": {"message": "Overloaded"}})
+        sse = 'data: {"candidates":[{"content":{"parts":[{"text":"Stream recovered"}]}}]}\n\n'
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=sse.encode("utf-8"))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = GeminiProvider(_make_gemini_settings(), http_client=client)
+        chunks = [c async for c in provider.stream_chat(system_prompt="s", messages=[{"role": "user", "content": "hi"}])]
+
+    assert "".join(chunks) == "Stream recovered"
+    assert calls["n"] == 2
+    assert len(sleeps) == 1

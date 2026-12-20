@@ -426,11 +426,11 @@ class OrvynAdapter:
             color = "#0ea5e9"
 
         num_predict_map = {
-            "FAST": 750,
+            "FAST": 600,
             "CODING": 1600,
             "EXAM": 1800,
             "REASONING": 1600,
-            "GENERAL": 1400,
+            "GENERAL": 1000,
         }
         temp_map = {
             "FAST": 0.2,
@@ -860,7 +860,7 @@ class OrvynAdapter:
                 system_prompt=stream_sys_prompt,
                 messages=[{"role": "user", "content": prompt_text}],
                 temperature=routing.recommended_temperature,
-                num_predict=max(1000, routing.num_predict),
+                num_predict=routing.num_predict,
                 response_format=_RESPONSE_TEXT_JSON_SCHEMA,
                 think=False,
             ):
