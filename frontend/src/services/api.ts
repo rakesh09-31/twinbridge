@@ -969,6 +969,23 @@ export async function fetchClientAiConversation(
   return authorizedJson(`/api/client/ai-twin/conversations/${encodeURIComponent(conversationId)}`, accessToken);
 }
 
+export async function fetchClientAiConversations(
+  accessToken: string,
+  projectId?: string,
+): Promise<{ conversations: ClientAiConversation[] }> {
+  const qs = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
+  return authorizedJson(`/api/client/ai-twin/conversations${qs}`, accessToken);
+}
+
+export async function deleteClientAiConversation(
+  accessToken: string,
+  conversationId: string,
+): Promise<{ deleted: boolean; conversation_id: string }> {
+  return authorizedJson(`/api/client/ai-twin/conversations/${encodeURIComponent(conversationId)}`, accessToken, {
+    method: 'DELETE',
+  });
+}
+
 export async function sendClientAiChat(
   accessToken: string,
   payload: { project_id?: string | null; conversation_id?: string | null; message: string },

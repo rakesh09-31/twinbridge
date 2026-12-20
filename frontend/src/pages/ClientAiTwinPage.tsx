@@ -13,17 +13,18 @@ import {
   analyzePersonalZipOrDoc,
   controlClientDiscovery,
   decideDesignSuggestion,
+  deleteClientAiConversation,
   fetchClientAiConversation,
+  fetchClientAiConversations,
   fetchClientAiTwinOverview,
   fetchClientAiTwinProject,
   fetchClientDiscoveryStatus,
-  fetchGeneralPersonalConversation,
   respondToApprovalRequest,
   sendClientAiChat,
-  startNewGeneralPersonalConversation,
   streamClientAiChat,
 } from '../services/api';
 import type {
+  ClientAiConversation,
   ClientAiMessage,
   ClientAiOverviewResponse,
   ClientAiProjectDashboardResponse,
@@ -65,6 +66,7 @@ export function ClientAiTwinPage() {
   const [overview, setOverview] = useState<ClientAiOverviewResponse | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<string>(routeProjectId || '');
   const [dashboard, setDashboard] = useState<ClientAiProjectDashboardResponse | null>(null);
+  const [recentConversations, setRecentConversations] = useState<ClientAiConversation[]>([]);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [messages, setMessages] = useState<TwinChatBubble[]>([]);
   const [discovery, setDiscovery] = useState<DiscoveryProgressInfo | null>(null);
@@ -118,35 +120,36 @@ export function ClientAiTwinPage() {
     }
   }, [accessToken, loadDiscoveryAndMemories]);
 
+  const loadRecentConversations = useCallback(async () => {
+    if (!accessToken) return;
+    try {
+      const res = await fetchClientAiConversations(accessToken, selectedProjectId || undefined);
+      setRecentConversations(res.conversations || []);
+    } catch {
+      // keep existing sidebar items non-fatal
+    }
+  }, [accessToken, selectedProjectId]);
+
   const loadConversation = useCallback(async () => {
     if (!accessToken) return;
+    // Always open Client AI Twin with a fresh empty chat while preserving all saved Recent Chats.
+    setActiveConvId(null);
+    setMessages([]);
     if (!selectedProjectId) {
-      try {
-        setDashboard(null);
-        const general = await fetchGeneralPersonalConversation(accessToken);
-        setActiveConvId(general.conversation.id);
-        setMessages((general.messages || []).map((m) => toBubble(m)));
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Unable to load conversation.');
-      }
+      setDashboard(null);
+      await loadRecentConversations();
       return;
     }
     try {
-      const projDash = await fetchClientAiTwinProject(accessToken, selectedProjectId);
+      const [projDash] = await Promise.all([
+        fetchClientAiTwinProject(accessToken, selectedProjectId),
+        loadRecentConversations(),
+      ]);
       setDashboard(projDash);
-      if (projDash.conversations.length > 0) {
-        const cid = projDash.conversations[0].id;
-        setActiveConvId(cid);
-        const convData = await fetchClientAiConversation(accessToken, cid);
-        setMessages((convData.messages || []).map((m) => toBubble(m)));
-      } else {
-        setActiveConvId(null);
-        setMessages([]);
-      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load project conversation.');
+      setError(err instanceof Error ? err.message : 'Unable to load project workspace.');
     }
-  }, [accessToken, selectedProjectId]);
+  }, [accessToken, loadRecentConversations, selectedProjectId]);
 
   useEffect(() => {
     void loadOverview();
@@ -166,19 +169,11 @@ export function ClientAiTwinPage() {
   const handleNewChat = async () => {
     if (!accessToken || sending) return;
     setError(null);
-    if (!selectedProjectId) {
-      try {
-        const fresh = await startNewGeneralPersonalConversation(accessToken);
-        setActiveConvId(fresh.conversation.id);
-        setMessages([]);
-      } catch {
-        setActiveConvId(null);
-        setMessages([]);
-      }
-      return;
-    }
+    // Keep previous conversation safely persisted and visible in Recent Chats;
+    // start a clean empty draft whose unique conversation ID is created on first message (no duplicate empty rows).
     setActiveConvId(null);
     setMessages([]);
+    await loadRecentConversations();
   };
 
   const handleSend = async (text: string) => {
@@ -225,7 +220,7 @@ export function ClientAiTwinPage() {
         if (terminal && terminal.ai_available === false && terminal.error) {
           setError(terminal.error);
         }
-        await loadDiscoveryAndMemories();
+        await Promise.all([loadDiscoveryAndMemories(), loadRecentConversations()]);
         setMemoryRefreshKey((k) => k + 1);
       } catch (err) {
         if ((err as Error)?.name !== 'AbortError') {
@@ -268,7 +263,7 @@ export function ClientAiTwinPage() {
       if (!res.ai_available && res.error) {
         setError(res.error);
       }
-      await loadDiscoveryAndMemories();
+      await Promise.all([loadDiscoveryAndMemories(), loadRecentConversations()]);
       setMemoryRefreshKey((k) => k + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to send message to My AI Twin.');
@@ -294,7 +289,7 @@ export function ClientAiTwinPage() {
         learnedNote: count > 0 ? `${count} observation(s) added for review in Memory` : null,
       };
       setMessages((prev) => [...prev, summaryMsg]);
-      await loadDiscoveryAndMemories();
+      await Promise.all([loadDiscoveryAndMemories(), loadRecentConversations()]);
       setMemoryRefreshKey((k) => k + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to inspect attachment.');
@@ -354,7 +349,7 @@ export function ClientAiTwinPage() {
           setSelectedProjectId(nextId);
           navigate(nextId ? `/client/ai-twin/${nextId}` : '/client/ai-twin');
         }}
-        recentConversations={(dashboard?.conversations ?? []).map((c) => ({
+        recentConversations={recentConversations.map((c) => ({
           id: c.id,
           title: c.title,
           updated_at: c.updated_at,
@@ -362,9 +357,19 @@ export function ClientAiTwinPage() {
         activeConversationId={activeConvId}
         onSelectConversation={async (cid) => {
           if (!accessToken) return;
+          setError(null);
           setActiveConvId(cid);
           const convData = await fetchClientAiConversation(accessToken, cid);
           setMessages((convData.messages || []).map((m) => toBubble(m)));
+        }}
+        onDeleteConversation={async (cid) => {
+          if (!accessToken) return;
+          await deleteClientAiConversation(accessToken, cid);
+          if (activeConvId === cid) {
+            setActiveConvId(null);
+            setMessages([]);
+          }
+          await loadRecentConversations();
         }}
       />
 

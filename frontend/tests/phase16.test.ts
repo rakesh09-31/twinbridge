@@ -75,7 +75,8 @@ test('Phase 16: FreelancerAiTab renders Markdown/code blocks, streaming, stop co
 
 test('Phase 16: ClientAiTwinPage & FreelancerAIAssistantPage preserve personal AI clone and memory management without project lock', () => {
   const clientTwinPage = readSrc('pages/ClientAiTwinPage.tsx');
-  assert.ok(clientTwinPage.includes('fetchGeneralPersonalConversation'));
+  assert.ok(clientTwinPage.includes('fetchClientAiConversations'));
+  assert.ok(clientTwinPage.includes('deleteClientAiConversation'));
   assert.ok(clientTwinPage.includes('<PersonalMemoryManager'));
   assert.ok(clientTwinPage.includes('project_id: selectedProjectId || null'));
   assert.ok(clientTwinPage.includes('fullScreenChat'));

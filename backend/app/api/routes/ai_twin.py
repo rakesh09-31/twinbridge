@@ -594,6 +594,53 @@ async def get_client_ai_conversation(
     return {"conversation": convs[0], "messages": msgs if isinstance(msgs, list) else []}
 
 
+@router.delete("/conversations/{conversation_id}", summary="Delete Own Client AI Twin Conversation")
+async def delete_client_ai_conversation(
+    conversation_id: str,
+    current_user: AuthenticatedUser = Depends(require_role("client")),
+    token: str = Depends(get_bearer_token),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Delete a specific Client AI conversation without deleting long-term personal memories."""
+    clean_cid = _validate_uuid(conversation_id, "conversation_id")
+    if clean_cid == _general_conv_id(current_user.id):
+        rows = await _safe_supabase_get(
+            "client_ai_twins", token, settings, {"client_id": f"eq.{current_user.id}", "limit": "1"}
+        )
+        prefs = dict((rows[0].get("ai_preferences") or {}) if rows and isinstance(rows[0].get("ai_preferences"), dict) else {})
+        prefs["personal_chat_history"] = []
+        await supabase_user_request(
+            "POST",
+            "client_ai_twins",
+            token,
+            settings,
+            params={"on_conflict": "client_id"},
+            json_body={"client_id": current_user.id, "ai_preferences": prefs},
+            prefer="resolution=merge-duplicates,return=minimal",
+        )
+        return {"deleted": True, "conversation_id": clean_cid}
+
+    convs = await supabase_user_request(
+        "GET",
+        "client_ai_conversations",
+        token,
+        settings,
+        params={"id": f"eq.{clean_cid}", "client_id": f"eq.{current_user.id}", "limit": "1"},
+    )
+    if not isinstance(convs, list) or not convs:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found or access denied.")
+
+    await supabase_user_request(
+        "DELETE",
+        "client_ai_conversations",
+        token,
+        settings,
+        params={"id": f"eq.{clean_cid}", "client_id": f"eq.{current_user.id}"},
+        prefer="return=minimal",
+    )
+    return {"deleted": True, "conversation_id": clean_cid}
+
+
 @router.get("/general/conversation", summary="Get Project-Independent Personal AI Clone Conversation")
 async def get_general_personal_conversation(
     current_user: AuthenticatedUser = Depends(require_role("client")),
