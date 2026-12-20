@@ -12,12 +12,15 @@ function readSrc(relPath: string): string {
   return fs.readFileSync(path.join(SRC_DIR, relPath), 'utf8');
 }
 
-test('MyNetworkStories uses clean Instagram-style row without suggested-member cards or fake story labels', () => {
+test('MyNetworkStories uses compact YOUR NETWORK card with Discover link and max 4 templates', () => {
   const src = readSrc('components/workspace/MyNetworkStories.tsx');
   assert.equal(src.includes('Suggested to share stories'), false);
   assert.equal(src.includes('No story yet'), false);
+  assert.ok(src.includes('YOUR NETWORK'));
+  assert.ok(src.includes('Discover →'));
+  assert.ok(src.includes('MAX_VISIBLE_OTHER_MEMBERS = 4'));
   assert.ok(src.includes('Your story'));
-  assert.ok(src.includes('@{grp.username}'));
+  assert.ok(src.includes('@{entry.username}'));
 });
 
 test('PublicFreelancerProfilePage renders all 6 creator tabs, Follow/Following stats, posts, and videos', () => {

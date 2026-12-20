@@ -48,7 +48,11 @@ test('MyNetworkStories renders clean Instagram-style single Your story slot, hid
   assert.ok(src.includes('onMouseDown={handleDragStart}'));
   assert.ok(readSrc('pages/FreelancerDashboardPage.tsx').includes('<MyNetworkStories'));
   assert.ok(readSrc('pages/ClientDashboardPage.tsx').includes('<MyNetworkStories'));
-  assert.ok(src.includes('inactiveMembers.map'));
+  assert.ok(src.includes('YOUR NETWORK'));
+  assert.ok(src.includes('Discover →'));
+  assert.ok(src.includes('MAX_VISIBLE_OTHER_MEMBERS = 4'));
+  assert.ok(src.includes('AVATAR_PALETTE'));
+  assert.ok(src.includes('visibleOtherEntries.map'));
   assert.ok(src.includes('Connect with people to see their stories here.'));
   assert.ok(readSrc('pages/ClientDashboardPage.tsx').includes("table: 'network_stories'"));
   assert.ok(readSrc('pages/FreelancerDashboardPage.tsx').includes("table: 'network_stories'"));

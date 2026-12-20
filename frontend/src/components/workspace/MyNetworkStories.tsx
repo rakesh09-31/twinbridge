@@ -63,6 +63,24 @@ interface MyNetworkStoriesProps {
 }
 
 const STORY_AUTO_ADVANCE_MS = 6000;
+const MAX_VISIBLE_OTHER_MEMBERS = 4;
+
+const AVATAR_PALETTE = [
+  'bg-sky-600/85 text-white',
+  'bg-teal-600/85 text-white',
+  'bg-amber-600/85 text-white',
+  'bg-rose-600/85 text-white',
+  'bg-slate-600/90 text-white',
+  'bg-emerald-600/85 text-white',
+] as const;
+
+function getAvatarTone(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+  return AVATAR_PALETTE[hash % AVATAR_PALETTE.length];
+}
 
 function getInitials(name: string): string {
   return (
@@ -196,20 +214,54 @@ export function MyNetworkStories({
     return { ownGroup: computedOwn, otherGroups: others, allGroups: combined };
   }, [currentUser.avatarUrl, currentUser.fullName, currentUser.id, currentUser.username, stories]);
 
-  // Deduplicated list of network members (following + accepted connections) who have NO active story
-  const inactiveMembers = useMemo(() => {
-    const activeIds = new Set(allGroups.map((g) => g.authorId));
+  // Combined deterministic list of up to 4 other members (active unseen -> active viewed -> inactive)
+  const visibleOtherEntries = useMemo(() => {
+    const activeByAuthor = new Map<string, { group: StoryGroup; groupIndex: number }>();
+    otherGroups.forEach((grp, idx) => {
+      activeByAuthor.set(grp.authorId, { group: grp, groupIndex: ownGroup ? idx + 1 : idx });
+    });
+
+    const inactive: StoryNetworkMember[] = [];
     const seen = new Set<string>();
-    const list: StoryNetworkMember[] = [];
     for (const member of networkMembers) {
       if (!member.id || member.id === currentUser.id) continue;
-      if (activeIds.has(member.id) || seen.has(member.id)) continue;
+      if (activeByAuthor.has(member.id) || seen.has(member.id)) continue;
       seen.add(member.id);
-      list.push(member);
+      inactive.push(member);
     }
-    list.sort((a, b) => (a.username || '').localeCompare(b.username || ''));
-    return list;
-  }, [allGroups, currentUser.id, networkMembers]);
+    inactive.sort((a, b) => (a.username || '').localeCompare(b.username || ''));
+
+    const entries: Array<
+      | { kind: 'active'; id: string; username: string; fullName: string; avatarUrl?: string | null; group: StoryGroup; groupIndex: number }
+      | { kind: 'inactive'; id: string; username: string; fullName: string; avatarUrl?: string | null }
+    > = [];
+
+    for (const grp of otherGroups) {
+      const info = activeByAuthor.get(grp.authorId);
+      if (!info) continue;
+      entries.push({
+        kind: 'active',
+        id: grp.authorId,
+        username: grp.username,
+        fullName: grp.fullName,
+        avatarUrl: grp.avatarUrl,
+        group: grp,
+        groupIndex: info.groupIndex,
+      });
+    }
+
+    for (const member of inactive) {
+      entries.push({
+        kind: 'inactive',
+        id: member.id,
+        username: member.username,
+        fullName: member.fullName,
+        avatarUrl: member.avatarUrl,
+      });
+    }
+
+    return entries.slice(0, MAX_VISIBLE_OTHER_MEMBERS);
+  }, [currentUser.id, networkMembers, otherGroups, ownGroup]);
 
   const activeGroup = activeGroupIdx !== null ? allGroups[activeGroupIdx] ?? null : null;
   const activeStory = activeGroup ? activeGroup.stories[activeStoryIdx] ?? null : null;
@@ -424,22 +476,33 @@ export function MyNetworkStories({
   };
 
   return (
-    <section aria-label="My Network" className="space-y-3">
-      <h2 className="px-1 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
-        MY NETWORK
-      </h2>
+    <section
+      aria-label="Your Network"
+      className="rounded-3xl border border-slate-200 bg-white px-5 py-4 shadow-sm dark:border-[#242424] dark:bg-[#101010]"
+    >
+      <div className="mb-4 flex items-center justify-between gap-2">
+        <h2 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+          YOUR NETWORK
+        </h2>
+        <Link
+          to="/app/explore?tab=freelancers"
+          className="text-xs font-semibold text-slate-600 transition hover:text-[#00C8F5] dark:text-zinc-300 dark:hover:text-[#00C8F5]"
+        >
+          Discover →
+        </Link>
+      </div>
 
-      {/* Clean Instagram-style horizontal Stories row with hidden scrollbar */}
+      {/* Compact single-row network templates (Your story + up to 4 members) */}
       <div
         ref={scrollRef}
         onMouseDown={handleDragStart}
         onMouseMove={handleDragMove}
         onMouseUp={handleDragEnd}
         onMouseLeave={handleDragEnd}
-        className="story-scroll-container flex cursor-grab select-none items-start gap-4 pb-1 sm:gap-5 active:cursor-grabbing"
+        className="story-scroll-container flex items-start gap-4 sm:gap-5"
       >
         {/* 1. First item: ALWAYS the logged-in user's "Your story" */}
-        <div className="flex w-20 shrink-0 flex-col items-center text-center sm:w-[90px]">
+        <div className="flex w-[68px] shrink-0 flex-col items-center text-center sm:w-[74px]">
           <button
             type="button"
             onClick={() => {
@@ -451,10 +514,12 @@ export function MyNetworkStories({
             className="group relative flex flex-col items-center focus:outline-none"
           >
             <div
-              className={`rounded-full p-[2.5px] transition duration-200 group-hover:scale-105 ${
+              className={`rounded-full p-[2px] transition duration-200 group-hover:scale-105 ${
                 ownGroup
-                  ? 'bg-gradient-to-tr from-[#A66AFF] via-[#D65CF5] to-[#00C8F5]'
-                  : 'bg-transparent p-0'
+                  ? ownGroup.hasUnseen
+                    ? 'border-2 border-[#00C8F5] ring-2 ring-[#00C8F5]/20'
+                    : 'border-2 border-slate-400 dark:border-zinc-500'
+                  : 'border-2 border-slate-300 dark:border-zinc-700'
               }`}
             >
               {currentUser.avatarUrl ? (
@@ -462,19 +527,11 @@ export function MyNetworkStories({
                   src={currentUser.avatarUrl}
                   alt={currentUser.fullName}
                   draggable={false}
-                  className={`h-16 w-16 rounded-full object-cover sm:h-[72px] sm:w-[72px] ${
-                    ownGroup
-                      ? 'border-2 border-slate-50 dark:border-[#050505]'
-                      : 'border-2 border-slate-200 dark:border-[#242424]'
-                  }`}
+                  className="h-12 w-12 rounded-full object-cover sm:h-14 sm:w-14"
                 />
               ) : (
                 <div
-                  className={`tb-hero-gradient flex h-16 w-16 items-center justify-center rounded-full text-sm font-bold text-white sm:h-[72px] sm:w-[72px] ${
-                    ownGroup
-                      ? 'border-2 border-slate-50 dark:border-[#050505]'
-                      : 'border-2 border-slate-200 dark:border-[#242424]'
-                  }`}
+                  className={`flex h-12 w-12 items-center justify-center rounded-full text-xs font-bold sm:h-14 sm:w-14 ${getAvatarTone(currentUser.id || currentUser.username)}`}
                 >
                   {getInitials(currentUser.fullName)}
                 </div>
@@ -484,97 +541,91 @@ export function MyNetworkStories({
             {!ownGroup && (
               <span
                 aria-hidden="true"
-                className="absolute bottom-0 right-0 flex h-5 w-5 items-center justify-center rounded-full border-2 border-slate-50 bg-gradient-to-tr from-[#A66AFF] to-[#D65CF5] text-white shadow-sm sm:h-[22px] sm:w-[22px] dark:border-[#050505]"
+                className="absolute bottom-0 right-0 flex h-[18px] w-[18px] items-center justify-center rounded-full border-2 border-white bg-[#00C8F5] text-slate-950 shadow-sm dark:border-[#101010]"
               >
-                <Plus className="h-3 w-3" strokeWidth={2.75} />
+                <Plus className="h-2.5 w-2.5" strokeWidth={3} />
               </span>
             )}
           </button>
 
-          <span className="mt-2 w-full truncate text-[11px] font-medium text-slate-900 sm:text-xs dark:text-zinc-100">
+          <span className="mt-2 w-full truncate text-[11px] font-medium text-slate-800 dark:text-zinc-200">
             Your story
           </span>
         </div>
 
-        {/* 2. Other members with active stories (unseen first, then viewed, grouped by user) */}
-        {otherGroups.map((grp, idx) => {
-          const groupIndex = ownGroup ? idx + 1 : idx;
-          return (
-            <button
-              key={grp.authorId}
-              type="button"
-              onClick={() => {
-                if (dragStateRef.current.moved) return;
-                openGroup(groupIndex, 0);
-              }}
-              aria-label={`View @${grp.username}'s story`}
-              className="group flex w-20 shrink-0 flex-col items-center text-center focus:outline-none sm:w-[90px]"
-            >
-              <div
-                className={`rounded-full p-[2.5px] transition duration-200 group-hover:scale-105 ${
-                  grp.hasUnseen
-                    ? 'bg-gradient-to-tr from-[#A66AFF] via-[#D65CF5] to-[#00C8F5]'
-                    : 'bg-slate-300 dark:bg-zinc-600/60'
-                }`}
-              >
-                {grp.avatarUrl ? (
-                  <img
-                    src={grp.avatarUrl}
-                    alt={grp.username}
-                    draggable={false}
-                    className="h-16 w-16 rounded-full border-2 border-slate-50 object-cover sm:h-[72px] sm:w-[72px] dark:border-[#050505]"
-                  />
-                ) : (
-                  <div className="flex h-16 w-16 items-center justify-center rounded-full border-2 border-slate-50 bg-slate-200 text-xs font-bold text-slate-800 sm:h-[72px] sm:w-[72px] dark:border-[#050505] dark:bg-[#151515] dark:text-white">
-                    {getInitials(grp.fullName)}
-                  </div>
-                )}
-              </div>
-              <span className="mt-2 w-full truncate text-[11px] font-medium text-slate-900 sm:text-xs dark:text-zinc-100">
-                @{grp.username}
-              </span>
-            </button>
-          );
-        })}
+        {/* 2. Up to 4 deterministic network member templates */}
+        {visibleOtherEntries.map((entry) => {
+          const ringClass =
+            entry.kind === 'active'
+              ? entry.group.hasUnseen
+                ? 'border-2 border-[#00C8F5] ring-2 ring-[#00C8F5]/20'
+                : 'border-2 border-slate-400 dark:border-zinc-500'
+              : 'border-2 border-slate-300 group-hover:border-slate-400 dark:border-zinc-700 dark:group-hover:border-zinc-500';
 
-        {/* 3. Always-visible connection & following templates without active stories (inactive grey ring, opens profile) */}
-        {inactiveMembers.map((member) => (
-          <Link
-            key={member.id}
-            to={`/app/freelancers/${encodeURIComponent(member.username)}`}
-            onClick={(e) => {
-              if (dragStateRef.current.moved) e.preventDefault();
-            }}
-            aria-label={`Open @${member.username}'s profile`}
-            className="group flex w-20 shrink-0 flex-col items-center text-center focus:outline-none sm:w-[90px]"
-          >
-            <div className="rounded-full border-2 border-slate-300 p-[2px] transition duration-200 group-hover:scale-105 group-hover:border-[#B85CFF]/60 dark:border-[#2A2A2A]">
-              {member.avatarUrl ? (
+          const avatarNode = (
+            <div className={`rounded-full p-[2px] transition duration-200 group-hover:scale-105 ${ringClass}`}>
+              {entry.avatarUrl ? (
                 <img
-                  src={member.avatarUrl}
-                  alt={member.username}
+                  src={entry.avatarUrl}
+                  alt={entry.username}
                   draggable={false}
-                  className="h-16 w-16 rounded-full object-cover sm:h-[72px] sm:w-[72px]"
+                  className="h-12 w-12 rounded-full object-cover sm:h-14 sm:w-14"
                 />
               ) : (
-                <div className="tb-hero-gradient flex h-16 w-16 items-center justify-center rounded-full text-sm font-bold text-white sm:h-[72px] sm:w-[72px]">
-                  {getInitials(member.fullName || member.username)}
+                <div
+                  className={`flex h-12 w-12 items-center justify-center rounded-full text-xs font-bold sm:h-14 sm:w-14 ${getAvatarTone(entry.id || entry.username)}`}
+                >
+                  {getInitials(entry.fullName || entry.username)}
                 </div>
               )}
             </div>
-            <span className="mt-2 w-full truncate text-[11px] font-medium text-slate-600 sm:text-xs dark:text-zinc-300">
-              @{member.username}
-            </span>
-          </Link>
-        ))}
+          );
+
+          if (entry.kind === 'active') {
+            return (
+              <button
+                key={entry.id}
+                type="button"
+                onClick={() => {
+                  if (dragStateRef.current.moved) return;
+                  openGroup(entry.groupIndex, 0);
+                }}
+                aria-label={`View @${entry.username}'s story`}
+                className="group flex w-[68px] shrink-0 flex-col items-center text-center focus:outline-none sm:w-[74px]"
+              >
+                {avatarNode}
+                <span className="mt-2 w-full truncate text-[11px] font-medium text-slate-900 dark:text-zinc-100">
+                  @{entry.username}
+                </span>
+              </button>
+            );
+          }
+
+          return (
+            <Link
+              key={entry.id}
+              to={`/app/freelancers/${encodeURIComponent(entry.username)}`}
+              onClick={(e) => {
+                if (dragStateRef.current.moved) e.preventDefault();
+              }}
+              aria-label={`Open @${entry.username}'s profile`}
+              className="group flex w-[68px] shrink-0 flex-col items-center text-center focus:outline-none sm:w-[74px]"
+            >
+              {avatarNode}
+              <span className="mt-2 w-full truncate text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                @{entry.username}
+              </span>
+            </Link>
+          );
+        })}
 
         {/* Empty network guidance when user has no connections or following yet */}
-        {otherGroups.length === 0 && inactiveMembers.length === 0 && (
-          <div className="flex min-w-[200px] items-center self-center px-2 text-xs text-slate-500 dark:text-zinc-400">
+        {visibleOtherEntries.length === 0 && (
+          <div className="flex min-w-[180px] items-center self-center px-1 text-xs text-slate-500 dark:text-zinc-400">
             <span>
               Connect with people to see their stories here.{' '}
-              <Link to="/app/explore?tab=freelancers" className="font-semibold text-[#B85CFF] hover:underline">
-                Explore
+              <Link to="/app/explore?tab=freelancers" className="font-semibold text-[#00C8F5] hover:underline">
+                Discover
               </Link>
             </span>
           </div>
