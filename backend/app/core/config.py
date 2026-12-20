@@ -72,15 +72,34 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins_list(self) -> List[str]:
-        """Return normalized CORS origins (no trailing slashes) from JSON list or comma-separated string."""
-        raw = self.cors_origins.strip()
+        """Return normalized, deduplicated CORS origins from JSON list or delimited string."""
+        raw = self.cors_origins.strip().strip('"').strip("'").strip()
         if not raw:
             return []
+        candidates: list[str]
         if raw.startswith("["):
             parsed = json.loads(raw)
-            if isinstance(parsed, list):
-                return [str(origin).strip().rstrip("/") for origin in parsed if str(origin).strip()]
-        return [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
+            candidates = [str(origin) for origin in parsed] if isinstance(parsed, list) else [raw]
+        else:
+            normalized_raw = raw.replace("\r\n", ",").replace("\n", ",").replace(";", ",")
+            candidates = normalized_raw.split(",")
+
+        seen: set[str] = set()
+        result: list[str] = []
+        for item in candidates:
+            cleaned = item.strip().strip('"').strip("'").strip().rstrip("/")
+            if not cleaned:
+                continue
+            key = cleaned.lower()
+            if key not in seen:
+                seen.add(key)
+                result.append(cleaned)
+        return result
+
+    @property
+    def effective_cors_origin_regex(self) -> str:
+        """Return normalized CORS origin regex stripped of accidental surrounding quotes."""
+        return self.cors_origin_regex.strip().strip('"').strip("'").strip()
 
     @property
     def is_supabase_configured(self) -> bool:
@@ -169,7 +188,7 @@ def validate_runtime_settings(settings: Settings) -> list[str]:
             errors.append("Production requires SUPABASE_SECRET_KEY (server-side only).")
 
         origins = settings.cors_origins_list
-        origin_regex = settings.cors_origin_regex.strip()
+        origin_regex = settings.effective_cors_origin_regex
         if (not origins and not origin_regex) or any(
             o == "*" or "localhost" in o or "127.0.0.1" in o for o in origins
         ):

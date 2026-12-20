@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends
 
+from app.core.auth import AuthenticatedUser, get_current_user
 from app.core.config import Settings, get_settings
 from app.core.supabase import check_supabase_connection
 from app.schemas.ai_twin import AiHealthResponse
@@ -47,3 +48,23 @@ async def ai_health_check(
     """Check active AI provider reachability and configured model availability without exposing secrets."""
     health, _models = await ClientAiTwinService(settings).check_model_health()
     return health
+
+
+@router.get(
+    "/health/diagnostics",
+    summary="Authenticated Safe Runtime Diagnostics",
+)
+async def runtime_diagnostics(
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, object]:
+    """Return non-secret deployment diagnostics (CORS allowlist & provider flags) for signed-in users."""
+    _ = current_user
+    return {
+        "environment": settings.environment,
+        "ai_provider": settings.effective_ai_provider,
+        "supabase_configured": settings.is_supabase_configured,
+        "gemini_configured": settings.is_gemini_configured,
+        "cors_origins": settings.cors_origins_list,
+        "cors_origin_regex_configured": bool(settings.effective_cors_origin_regex),
+    }

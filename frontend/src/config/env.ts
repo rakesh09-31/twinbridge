@@ -1,4 +1,4 @@
-const rawApiBaseUrl = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '')
+const rawApiBaseUrl = ((import.meta.env?.VITE_API_BASE_URL as string | undefined) || '')
   .trim()
   .replace(/\/+$/, '');
 
@@ -16,34 +16,42 @@ function pointsToLocalhost(url: string): boolean {
   return /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|\/|$)/i.test(url);
 }
 
-function resolveApiBaseUrl(): { apiBaseUrl: string; apiConfigError: string | null } {
-  if (isDevBuild) {
+export function resolveApiBaseUrl(
+  rawUrl: string = rawApiBaseUrl,
+  devMode: boolean = isDevBuild,
+  browserOnLocalhost: boolean = isBrowserOnLocalhost(),
+): { apiBaseUrl: string; apiConfigError: string | null } {
+  let normalized = rawUrl.trim().replace(/\/+$/, '');
+  if (devMode) {
     return {
-      apiBaseUrl: rawApiBaseUrl || 'http://localhost:8000',
+      apiBaseUrl: normalized || 'http://localhost:8000',
       apiConfigError: null,
     };
   }
 
-  // Production build safety checks (never allow browser on a deployed domain to hit localhost)
-  if (!rawApiUrlPresent(rawApiBaseUrl)) {
+  // Unified single-domain Vercel deployment: default to same-origin (/api/*) when unset or '/api'.
+  if (!rawApiUrlPresent(normalized) || normalized === '/api') {
     return {
-      apiBaseUrl: isBrowserOnLocalhost() ? 'http://localhost:8000' : '',
-      apiConfigError: isBrowserOnLocalhost()
-        ? null
-        : 'Backend API URL (VITE_API_BASE_URL) is not configured for production. Set VITE_API_BASE_URL in Vercel and redeploy.',
+      apiBaseUrl: '',
+      apiConfigError: null,
     };
   }
 
-  if (pointsToLocalhost(rawApiBaseUrl) && !isBrowserOnLocalhost()) {
+  if (pointsToLocalhost(normalized) && !browserOnLocalhost) {
     return {
       apiBaseUrl: '',
       apiConfigError:
-        'VITE_API_BASE_URL is still pointing to localhost in production. Update it to your deployed Vercel backend URL and redeploy.',
+        'VITE_API_BASE_URL is still pointing to localhost in production. Remove it for same-origin /api or set your deployed backend URL.',
     };
   }
 
+  // Avoid double '/api/api/...' if someone configured a full URL ending in '/api'.
+  if (normalized.endsWith('/api')) {
+    normalized = normalized.slice(0, -4).replace(/\/+$/, '');
+  }
+
   return {
-    apiBaseUrl: rawApiBaseUrl,
+    apiBaseUrl: normalized,
     apiConfigError: null,
   };
 }
@@ -57,7 +65,7 @@ const resolved = resolveApiBaseUrl();
 export const env = {
   apiBaseUrl: resolved.apiBaseUrl,
   apiConfigError: resolved.apiConfigError,
-  appName: (import.meta.env.VITE_APP_NAME as string | undefined)?.trim() || 'TwinBridge AI',
-  supabaseUrl: (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() || '',
-  supabasePublishableKey: (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined)?.trim() || '',
+  appName: (import.meta.env?.VITE_APP_NAME as string | undefined)?.trim() || 'TwinBridge AI',
+  supabaseUrl: (import.meta.env?.VITE_SUPABASE_URL as string | undefined)?.trim() || '',
+  supabasePublishableKey: (import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined)?.trim() || '',
 } as const;

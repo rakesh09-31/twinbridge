@@ -150,8 +150,7 @@ async function authorizedJson<T>(
       ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
     });
   } catch (err) {
-    const reason = err instanceof Error ? err.message : 'Network error';
-    throw new ApiError(`Unable to reach backend at ${path}: ${reason}`);
+    throw describeFetchFailure(path, 'Unable to reach backend', err);
   }
 
   if (!response.ok) {
