@@ -52,8 +52,8 @@ export function FreelancerWorkspacePanel({
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-slate-50 dark:bg-[#050505]">
-      {/* B. Conversation Header */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6 dark:border-[#242424] dark:bg-[#0A0A0A]">
+      {/* B. Conversation Header (Subtle participant highlight) */}
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 bg-purple-500/[0.04] px-4 py-3 sm:px-6 dark:border-[#242424] dark:bg-[#B85CFF]/[0.06]">
         <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
@@ -121,19 +121,19 @@ export function FreelancerWorkspacePanel({
         </div>
       </header>
 
-      {/* C. Conversation Tabs — EXACTLY TWO TABS */}
+      {/* C. Conversation Tabs — EXACTLY TWO TABS (No vertical divider; subtle gap & distinct accents) */}
       <nav
         aria-label="Conversation mode tabs"
-        className="grid shrink-0 grid-cols-2 divide-x divide-slate-200 border-b border-slate-200 bg-white dark:divide-[#242424] dark:border-[#242424] dark:bg-[#0A0A0A]"
+        className="grid shrink-0 grid-cols-2 gap-2 border-b border-slate-200/80 bg-white p-2 dark:border-[#242424] dark:bg-[#0A0A0A]"
       >
         <button
           type="button"
           onClick={() => setActiveTab('human')}
           aria-selected={activeTab === 'human'}
-          className={`flex items-center justify-center gap-2 border-b-2 px-4 py-3 text-xs font-semibold transition sm:text-sm ${
+          className={`flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition sm:text-sm ${
             activeTab === 'human'
-              ? 'border-[#B85CFF] bg-purple-500/[0.04] text-[#B85CFF]'
-              : 'border-transparent text-slate-500 hover:bg-slate-50 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-[#121212] dark:hover:text-white'
+              ? 'bg-[#B85CFF]/12 text-[#B85CFF] shadow-xs dark:bg-[#B85CFF]/15'
+              : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-[#141418] dark:hover:text-white'
           }`}
         >
           <MessageSquare className="h-4 w-4 shrink-0" />
@@ -147,10 +147,10 @@ export function FreelancerWorkspacePanel({
           type="button"
           onClick={() => setActiveTab('freelancer_ai')}
           aria-selected={activeTab === 'freelancer_ai'}
-          className={`flex items-center justify-center gap-2 border-b-2 px-4 py-3 text-xs font-semibold transition sm:text-sm ${
+          className={`flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition sm:text-sm ${
             activeTab === 'freelancer_ai'
-              ? 'border-[#00C8F5] bg-cyan-500/[0.04] text-[#00C8F5]'
-              : 'border-transparent text-slate-500 hover:bg-slate-50 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-[#121212] dark:hover:text-white'
+              ? 'bg-[#00C8F5]/12 text-[#00C8F5] shadow-xs dark:bg-[#00C8F5]/15'
+              : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-[#141418] dark:hover:text-white'
           }`}
         >
           <Bot className="h-4 w-4 shrink-0" />

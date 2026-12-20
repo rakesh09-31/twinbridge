@@ -601,8 +601,8 @@ export function FreelancerAiTab({ freelancer }: FreelancerAiTabProps) {
         </form>
       )}
 
-      {/* Scrollable AI Message Thread */}
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-5 sm:px-8">
+      {/* Scrollable AI Message Thread (Hidden Scrollbar) */}
+      <div className="chat-scroll-hidden min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-5 sm:px-8">
         {loadingHistory ? (
           <div className="flex h-full min-h-[200px] items-center justify-center text-xs text-slate-500 dark:text-zinc-400">
             <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#00C8F5]" /> Loading conversation &amp; discovery state…

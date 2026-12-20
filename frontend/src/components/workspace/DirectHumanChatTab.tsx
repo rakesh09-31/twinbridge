@@ -419,7 +419,7 @@ export function DirectHumanChatTab({
       <div
         ref={scrollContainerRef}
         onScroll={handleScroll}
-        className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-4 py-4 sm:px-6"
+        className="chat-scroll-hidden min-h-0 flex-1 space-y-2.5 overflow-y-auto px-4 py-4 sm:px-6"
       >
         {hasMore && (
           <div className="flex justify-center pb-2">
