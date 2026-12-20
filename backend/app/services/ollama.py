@@ -55,6 +55,8 @@ def is_model_installed(installed_models: list[str], target_model: str) -> bool:
 class OllamaProvider:
     """Async Ollama chat provider with timeouts, safe retry, and honest unavailable handling."""
 
+    provider_name: str = "ollama"
+
     def __init__(self, settings: Settings, http_client: httpx.AsyncClient | None = None) -> None:
         self.base_url = settings.ollama_base_url.rstrip("/")
         self.model = settings.ollama_model.strip() or DEFAULT_OLLAMA_MODEL

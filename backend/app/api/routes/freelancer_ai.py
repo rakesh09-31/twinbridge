@@ -506,7 +506,7 @@ async def chat_with_freelancer_ai(
             )
         notice = (
             f"Freelancer AI Assistant is currently unavailable ({ai_res.model}): "
-            f"{ai_res.error or 'Unable to reach Ollama.'} "
+            f"{ai_res.error or 'Unable to reach AI service.'} "
             "Your message has been saved — please retry once the model is available."
         )
         ai_msg_rows = await supabase_user_request(
@@ -936,7 +936,7 @@ async def stream_chat_with_freelancer_ai(
                 saved_content = (
                     final_text
                     if (ai_available and final_text)
-                    else f"Freelancer AI Assistant is currently unavailable: {err_msg or 'Unable to reach Ollama.'}"
+                    else f"Freelancer AI Assistant is currently unavailable: {err_msg or 'Unable to reach AI service.'}"
                 )
                 code_check = OrvynAdapter.validate_python_code(saved_content)
                 ai_msg_rows = await supabase_user_request(

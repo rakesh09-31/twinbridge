@@ -21,9 +21,12 @@ from typing import Any
 import httpx
 
 from app.core.config import Settings
+from app.services.ai_provider import (
+    get_ai_provider,
+    is_provider_model_available,
+)
 from app.services.ollama import (
     OllamaProvider,
-    is_model_installed,
     sanitize_untrusted_text,
     strip_thinking_blocks,
 )
@@ -582,9 +585,14 @@ class OrvynAdapter:
         q_tokens = set(_TOKEN_RE.findall(query.lower()))
         scored: list[tuple[float, int, dict[str, Any]]] = []
 
-        # Optional semantic similarity using existing local Ollama `nomic-embed-text` when available
+        # Optional semantic similarity using existing local Ollama `nomic-embed-text` when available.
+        # In cloud Gemini mode, skip probing localhost Ollama unless explicitly opted in.
         cosine_scores: list[float] | None = None
-        if use_embeddings and settings is not None and len(memories) <= 35:
+        allow_local_embeddings = (
+            settings is not None
+            and (settings.effective_ai_provider == "ollama" or settings.allow_localhost_ollama)
+        )
+        if use_embeddings and allow_local_embeddings and len(memories) <= 35:
             provider = OllamaProvider(settings, http_client=http_client)
             texts = [query.strip()[:400]] + [
                 f"{m.get('knowledge_category') or m.get('memory_category') or m.get('memory_type') or ''}: "
@@ -659,17 +667,17 @@ class OrvynAdapter:
     ) -> OrvynDelegationResult:
         """Run single-agent or multi-agent ('all') ORVYN orchestration bounded by TwinBridge's authorized RAG."""
         clean_task = sanitize_untrusted_text(task, 2000)
-        provider = OllamaProvider(settings, http_client=http_client)
+        provider = get_ai_provider(settings, http_client=http_client)
         start = time.time()
 
         reachable, installed_models, health_err = await provider.check_health()
-        if not reachable or not is_model_installed(installed_models, provider.model):
+        if not reachable or not is_provider_model_available(provider.provider_name, installed_models, provider.model):
             return OrvynDelegationResult(
                 ai_available=False,
                 model=provider.model,
                 agent_id=agent_id,
                 agent_name="ORVYN Orchestrator",
-                error=health_err or f"Model '{provider.model}' is unavailable in Ollama.",
+                error=health_err or f"Model '{provider.model}' is unavailable for provider '{provider.provider_name}'.",
                 total_time_ms=round((time.time() - start) * 1000, 2),
             )
 
@@ -827,11 +835,11 @@ class OrvynAdapter:
         http_client: httpx.AsyncClient | None = None,
         coding_stream_filter: bool = False,
     ) -> AsyncIterator[dict[str, Any]]:
-        """Stream filtered response chunks from Ollama `qwen3:4b` in ORVYN NDJSON chunk shape."""
+        """Stream filtered response chunks from the active AI provider in ORVYN NDJSON chunk shape."""
         started = time.time()
         routing = OrvynAdapter.classify_intent(user_message, role=twinbridge_role)
         assistant_name = "Client AI Twin" if twinbridge_role == "client" else "Freelancer AI Assistant"
-        provider = OllamaProvider(settings, http_client=http_client)
+        provider = get_ai_provider(settings, http_client=http_client)
 
         stream_filter = (
             OrvynAdapter.create_coding_filter()
@@ -934,7 +942,7 @@ class OrvynAdapter:
                 "color": routing.color,
                 "model": provider.model,
                 "content": "",
-                "error": str(exc) or "Ollama streaming failed.",
+                "error": str(exc) or "AI model streaming failed.",
                 "ai_available": False,
                 "done": True,
             }

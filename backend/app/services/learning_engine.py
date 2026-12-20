@@ -18,7 +18,8 @@ from app.api.routes.domain import supabase_user_request
 from app.core.auth import get_supabase_service_headers
 from app.core.config import Settings
 from app.schemas.ai_twin import KNOWLEDGE_CATEGORIES
-from app.services.ollama import OllamaProvider, sanitize_untrusted_text, strip_thinking_blocks
+from app.services.ai_provider import get_ai_provider
+from app.services.ollama import sanitize_untrusted_text, strip_thinking_blocks
 
 CLIENT_DISCOVERY_CATEGORIES: list[str] = [
     "likes_and_dislikes",
@@ -1098,7 +1099,7 @@ async def extract_signals_with_llm(
         f"Allowed categories: {', '.join(categories)}.\n"
         'Respond ONLY with JSON: {"signals": [{"category": string, "content": string, "confidence": number}]}'
     )
-    res = await OllamaProvider(settings).chat(
+    res = await get_ai_provider(settings).chat(
         system_prompt=system_prompt,
         messages=[{"role": "user", "content": clean}],
         timeout_seconds=12.0,

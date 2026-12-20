@@ -21,7 +21,7 @@ from app.schemas.solution_discovery import (
     DiscoverySearchRequest,
     ShareReferenceRequest,
 )
-from app.services.ollama import OllamaProvider, is_model_installed
+from app.services.ai_provider import get_ai_provider, is_provider_model_available
 from app.services.learning_engine import record_selection_or_decision_feedback
 from app.services.solution_discovery_service import SolutionDiscoveryService
 
@@ -62,32 +62,36 @@ async def discovery_health(
     current_user: AuthenticatedUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> DiscoveryHealthResponse:
-    """Report web search provider status and Qwen3:4B availability (never exposing API keys)."""
+    """Report web search provider status and active AI provider availability (never exposing API keys)."""
     _ = current_user
-    ollama = OllamaProvider(settings)
-    reachable, models, _err = await ollama.check_health()
-    ollama_ok = bool(reachable) and is_model_installed(models, settings.ollama_model)
-    provider = settings.effective_search_provider
+    ai_provider = get_ai_provider(settings)
+    reachable, models, err = await ai_provider.check_health()
+    active_model = ai_provider.model
+    provider_label = ai_provider.provider_name
+    ai_ok = bool(reachable) and is_provider_model_available(provider_label, models, active_model)
+    search_provider = settings.effective_search_provider
     is_live = settings.is_web_search_configured
 
-    if is_live and ollama_ok:
-        msg = f"Live web search ({provider}) and {settings.ollama_model} are ready."
-    elif not is_live and ollama_ok:
+    if is_live and ai_ok:
+        msg = f"Live web search ({search_provider}) and {provider_label} ({active_model}) are ready."
+    elif not is_live and ai_ok:
         msg = (
             f"No live web search API key configured; running in AI-only recommendation mode with "
-            f"{settings.ollama_model}."
+            f"{provider_label} ({active_model})."
         )
-    elif is_live and not ollama_ok:
-        msg = f"Live web search ({provider}) is configured, but Ollama {settings.ollama_model} is offline."
+    elif is_live and not ai_ok:
+        detail = f" ({err})" if err else ""
+        msg = f"Live web search ({search_provider}) is configured, but AI provider '{provider_label}' ({active_model}) is unavailable{detail}."
     else:
-        msg = "Both live web search provider and Ollama are currently unconfigured/offline."
+        detail = f" ({err})" if err else ""
+        msg = f"Both live web search provider and AI provider '{provider_label}' are currently unconfigured/unavailable{detail}."
 
     return DiscoveryHealthResponse(
-        status="ok" if (is_live or ollama_ok) else "degraded",
-        search_provider=provider,
+        status="ok" if (is_live or ai_ok) else "degraded",
+        search_provider=search_provider,
         is_live_web_configured=is_live,
-        ollama_available=ollama_ok,
-        ollama_model=settings.ollama_model,
+        ollama_available=ai_ok,
+        ollama_model=active_model,
         message=msg,
     )
 

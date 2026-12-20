@@ -20,7 +20,8 @@ from app.services.learning_engine import (
     fetch_authorized_shareable_freelancer_memories,
     insert_client_memory,
 )
-from app.services.ollama import OllamaProvider, sanitize_untrusted_text
+from app.services.ai_provider import get_active_model_name, get_ai_provider
+from app.services.ollama import sanitize_untrusted_text
 from app.services.orvyn_adapter import OrvynAdapter, OrvynIntentResult
 from app.services.project_discovery_service import (
     build_structured_project_brief,
@@ -1148,8 +1149,8 @@ async def chat_with_freelancer_ai_from_client(
         'Respond ONLY with JSON matching {"response_text": string} containing the direct final reply.'
     )
 
-    ollama = OllamaProvider(settings)
-    res = await ollama.chat(
+    ai_provider = get_ai_provider(settings)
+    res = await ai_provider.chat(
         system_prompt=system_prompt,
         messages=[{"role": "user", "content": composed_prompt}],
         temperature=orvyn_intent.recommended_temperature,
@@ -1168,8 +1169,8 @@ async def chat_with_freelancer_ai_from_client(
             "ai_generated": True,
             "freelancer_name": f_name,
             "reply": (
-                "Freelancer AI Assistant is currently unavailable because Ollama (qwen3:4b) is offline. "
-                "Please try again once Ollama is running, or message the freelancer directly in Human Chat."
+                "Freelancer AI Assistant is currently unavailable because the AI service is offline. "
+                "Please try again shortly, or message the freelancer directly in Human Chat."
             ),
             "discovery_state": next_state,
             "error": res.error,
@@ -1304,7 +1305,7 @@ async def stream_chat_with_freelancer_ai_from_client(
                         client_id=current_user.id,
                         user_content=safe_question,
                         ai_content=guarded_text,
-                        model_name=str(evt.get("model") or settings.ollama_model),
+                        model_name=str(evt.get("model") or get_active_model_name(settings)),
                         intent=conv_intent,
                         discovery_state=next_state,
                         token=token,

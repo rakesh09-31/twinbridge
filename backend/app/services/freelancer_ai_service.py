@@ -21,9 +21,11 @@ from app.services.learning_engine import (
     build_discovery_progress_summary,
     detect_discovery_command,
 )
+from app.services.ai_provider import (
+    get_ai_provider,
+    is_provider_model_available,
+)
 from app.services.ollama import (
-    OllamaProvider,
-    is_model_installed,
     sanitize_untrusted_text,
     strip_thinking_blocks,
 )
@@ -92,43 +94,53 @@ class FreelancerAiService:
 
     def __init__(self, settings: Settings, http_client: httpx.AsyncClient | None = None) -> None:
         self.settings = settings
-        self.provider = OllamaProvider(settings, http_client=http_client)
+        self.provider = get_ai_provider(settings, http_client=http_client)
 
     async def check_model_health(self) -> tuple[AiHealthResponse, list[str]]:
-        """Verify Ollama reachability and exact qwen3:4b availability without silent substitution."""
+        """Verify active AI provider reachability and exact configured model availability."""
+        provider_name = self.provider.provider_name
         reachable, models, err = await self.provider.check_health()
         configured = self.provider.model
         if not reachable:
+            if provider_name == "gemini":
+                err_msg = (
+                    f"{err or 'Gemini API is not reachable.'} "
+                    "Verify GEMINI_API_KEY and GEMINI_MODEL in your server environment."
+                )
+            else:
+                err_msg = (
+                    f"{err or 'Ollama is not reachable.'} "
+                    f"Start Ollama and ensure model '{configured}' is installed (ollama pull {configured})."
+                )
             return (
                 AiHealthResponse(
-                    provider="ollama",
+                    provider=provider_name,
                     configured_model=configured,
                     ollama_status="unavailable",
                     model_available=False,
-                    error_message=(
-                        f"{err or 'Ollama is not reachable.'} "
-                        f"Start Ollama and ensure model '{configured}' is installed (ollama pull {configured})."
-                    ),
+                    error_message=err_msg,
                 ),
                 [],
             )
-        if not is_model_installed(models, configured):
+        if not is_provider_model_available(provider_name, models, configured):
+            miss_msg = (
+                f"Configured Gemini model '{configured}' was not found."
+                if provider_name == "gemini"
+                else f"Model '{configured}' is not installed in Ollama. Run: ollama pull {configured}"
+            )
             return (
                 AiHealthResponse(
-                    provider="ollama",
+                    provider=provider_name,
                     configured_model=configured,
                     ollama_status="reachable",
                     model_available=False,
-                    error_message=(
-                        f"Model '{configured}' is not installed in Ollama. "
-                        f"Run: ollama pull {configured}"
-                    ),
+                    error_message=miss_msg,
                 ),
                 models,
             )
         return (
             AiHealthResponse(
-                provider="ollama",
+                provider=provider_name,
                 configured_model=configured,
                 ollama_status="reachable",
                 model_available=True,

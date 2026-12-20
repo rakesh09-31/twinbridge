@@ -44,6 +44,6 @@ async def supabase_health_check(
 async def ai_health_check(
     settings: Settings = Depends(get_settings),
 ) -> AiHealthResponse:
-    """Check Ollama reachability and configured Qwen3:4B model availability without exposing secrets."""
+    """Check active AI provider reachability and configured model availability without exposing secrets."""
     health, _models = await ClientAiTwinService(settings).check_model_health()
     return health

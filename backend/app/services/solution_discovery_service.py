@@ -16,7 +16,8 @@ from app.schemas.solution_discovery import (
     ReferenceDeepAnalysisOutput,
     SynthesizedRecommendation,
 )
-from app.services.ollama import OllamaProvider, sanitize_untrusted_text
+from app.services.ai_provider import get_active_model_name, get_ai_provider
+from app.services.ollama import sanitize_untrusted_text
 from app.services.web_search_service import RawSearchResult, WebSearchAdapter
 
 
@@ -43,7 +44,8 @@ class SolutionDiscoveryService:
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
-        self.ollama = OllamaProvider(settings)
+        self.provider = get_ai_provider(settings)
+        self.ollama = self.provider  # Backward-compatible attribute alias
         self.search_adapter = WebSearchAdapter(settings)
 
     async def generate_search_queries(
@@ -58,7 +60,7 @@ class SolutionDiscoveryService:
         cat_desc = ", ".join(f"{c} ({CATEGORY_LABELS.get(c, c)})" for c in categories)
 
         system_prompt = (
-            "You are TwinBridge AI's Solution Discovery Planner powered by Qwen3:4B. "
+            "You are TwinBridge AI's Solution Discovery Planner. "
             "Generate concise, high-signal web search queries for each requested category. "
             "Never include private credentials, tokens, emails, or personal data. "
             "Return valid JSON matching the schema."
@@ -141,9 +143,10 @@ class SolutionDiscoveryService:
                     if search_resp.error_message and search_resp.error_message not in notices:
                         notices.append(search_resp.error_message)
         else:
+            active_model = get_active_model_name(self.settings)
             notices.append(
                 "No live web search provider API key is configured on the backend. "
-                "Showing AI-only recommendations from Qwen3:4B (not verified by live web search)."
+                f"Showing AI-only recommendations from {active_model} (not verified by live web search)."
             )
 
         flat_raw: list[dict[str, Any]] = []
@@ -214,7 +217,7 @@ class SolutionDiscoveryService:
                     "estimated_effort": item.estimated_effort[:120],
                     "dependencies": item.dependencies[:8],
                     "ai_analysis": {
-                        "model": self.settings.ollama_model,
+                        "model": get_active_model_name(self.settings),
                         "verified_mode": "live_web" if is_item_live else "ai_only_unverified",
                         "rank": idx + 1,
                     },
@@ -242,7 +245,7 @@ class SolutionDiscoveryService:
                         "complexity_level": "medium",
                         "estimated_effort": "TBD",
                         "dependencies": [],
-                        "ai_analysis": {"model": self.settings.ollama_model, "verified_mode": "live_web"},
+                        "ai_analysis": {"model": get_active_model_name(self.settings), "verified_mode": "live_web"},
                         "metadata": {"query": query_map.get(raw["category"], "")},
                     }
                 )
@@ -294,7 +297,7 @@ class SolutionDiscoveryService:
             )
 
         system_prompt = (
-            "You are TwinBridge AI's Solution Discovery Analyst powered by Qwen3:4B. "
+            "You are TwinBridge AI's Solution Discovery Analyst. "
             "Evaluate solutions, technologies, UI/UX patterns, APIs, and architectures for the project. "
             "Be honest about limitations, complexity, effort, and dependencies. "
             "Never fabricate live web verification or invent URLs when live search is unavailable. "
@@ -324,7 +327,7 @@ class SolutionDiscoveryService:
             except Exception:
                 pass
 
-        # Safe deterministic fallback when Ollama is unavailable
+        # Safe deterministic fallback when AI provider is unavailable
         if raw_results:
             analyzed = [
                 AnalyzedResultItem(
@@ -334,7 +337,7 @@ class SolutionDiscoveryService:
                     snippet=r["snippet"],
                     why_relevant="Returned by live web search for the project discovery query.",
                     pros=["Live web reference available"],
-                    cons=["AI deep analysis unavailable (Ollama offline)"],
+                    cons=["AI deep analysis unavailable (AI provider offline)"],
                     complexity_level="medium",
                     estimated_effort="Requires team review",
                     dependencies=[],
@@ -343,7 +346,7 @@ class SolutionDiscoveryService:
                 for r in raw_results
             ]
             return DiscoverySynthesisOutput(
-                summary=f"Live web search found {len(analyzed)} references. Qwen3:4B synthesis was unavailable.",
+                summary=f"Live web search found {len(analyzed)} references. AI synthesis was unavailable.",
                 recommendations=[],
                 analyzed_items=analyzed,
             )
@@ -354,9 +357,9 @@ class SolutionDiscoveryService:
                 category=cat,
                 url="",
                 snippet=f"Structured fallback guidance for {safe_problem[:160]} in {CATEGORY_LABELS.get(cat, cat)}.",
-                why_relevant="Generated as an offline fallback while both live search and Ollama are unavailable.",
+                why_relevant="Generated as an offline fallback while both live search and the AI provider are unavailable.",
                 pros=["Safe unverified starting point for scoping"],
-                cons=["Not verified by live web search or Qwen3:4B inference"],
+                cons=["Not verified by live web search or AI inference"],
                 complexity_level="medium",
                 estimated_effort="TBD",
                 dependencies=[],
@@ -365,12 +368,12 @@ class SolutionDiscoveryService:
             for cat in categories[:4]
         ]
         return DiscoverySynthesisOutput(
-            summary="Both live web search and Qwen3:4B are currently unavailable; showing minimal fallback placeholders.",
+            summary="Both live web search and the AI provider are currently unavailable; showing minimal fallback placeholders.",
             recommendations=[
                 SynthesizedRecommendation(
                     category=categories[0],
-                    title="Enable Qwen3:4B or Live Search Provider",
-                    summary="Configure TAVILY_API_KEY or BRAVE_SEARCH_API_KEY and ensure Ollama qwen3:4b is running for full discovery.",
+                    title="Enable AI Provider or Live Search",
+                    summary="Configure your AI provider (AI_PROVIDER=gemini with GEMINI_API_KEY, or local Ollama) and optionally TAVILY_API_KEY / BRAVE_SEARCH_API_KEY for full discovery.",
                     recommended_stack=[],
                     tradeoffs="Offline fallback provides structural placeholders only.",
                     confidence=0.3,
@@ -392,7 +395,7 @@ class SolutionDiscoveryService:
         safe_snippet = sanitize_untrusted_text(str(result_row.get("snippet") or ""), max_len=800)
 
         system_prompt = (
-            "You are TwinBridge AI's Technical Reference Evaluator powered by Qwen3:4B. "
+            "You are TwinBridge AI's Technical Reference Evaluator. "
             "Evaluate how well the given reference fits the project, including strengths, "
             "risks, integration steps, complexity, effort, and dependencies. Return valid JSON."
         )
@@ -423,7 +426,7 @@ class SolutionDiscoveryService:
                 pass
 
         return ReferenceDeepAnalysisOutput(
-            summary=f"Evaluation for {safe_title}: Qwen3:4B is currently unavailable; review snippet and dependencies manually.",
+            summary=f"Evaluation for {safe_title}: AI provider is currently unavailable; review snippet and dependencies manually.",
             fit_score=0.5,
             strengths=list(result_row.get("pros") or ["Relevant to requested category"]),
             risks_and_limitations=list(result_row.get("cons") or ["Detailed AI evaluation unavailable"]),

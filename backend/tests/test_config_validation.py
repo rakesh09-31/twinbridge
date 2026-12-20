@@ -81,3 +81,44 @@ def test_production_accepts_valid_hardened_config_and_colocated_ollama_flag() ->
         ollama_base_url="https://ai.internal.twinbridge.example",
     )
     assert validate_runtime_settings(regex_prod) == []
+
+
+def test_production_gemini_requires_key_and_model_without_requiring_ollama() -> None:
+    good_gemini_prod = Settings(
+        environment="production",
+        ai_provider="gemini",
+        gemini_api_key="test-key-never-logged",
+        gemini_model="gemini-2.5-flash",
+        supabase_url="https://prod.supabase.co",
+        supabase_publishable_key="sb_publishable_prod",
+        supabase_secret_key="sb_secret_prod",
+        cors_origins="https://app.twinbridge.example",
+        ollama_base_url="http://127.0.0.1:11434",
+        allow_localhost_ollama=False,
+    )
+    assert validate_runtime_settings(good_gemini_prod) == []
+
+    bad_gemini_prod = Settings(
+        environment="production",
+        ai_provider="gemini",
+        gemini_api_key="",
+        gemini_model="",
+        supabase_url="https://prod.supabase.co",
+        supabase_publishable_key="sb_publishable_prod",
+        supabase_secret_key="sb_secret_prod",
+        cors_origins="https://app.twinbridge.example",
+    )
+    errors = validate_runtime_settings(bad_gemini_prod)
+    joined = " ".join(errors)
+    assert "GEMINI_API_KEY" in joined
+    assert "GEMINI_MODEL" in joined
+    assert "OLLAMA_BASE_URL" not in joined
+
+
+def test_invalid_ai_provider_is_rejected() -> None:
+    s = Settings(
+        environment="development",
+        ai_provider="unknown_vendor",
+    )
+    errors = validate_runtime_settings(s)
+    assert any("AI_PROVIDER" in e for e in errors)

@@ -774,7 +774,7 @@ async def chat_with_client_ai_twin(
             )
         notice = (
             f"Client AI Twin is currently unavailable ({ai_res.model}): "
-            f"{ai_res.error or 'Unable to reach Ollama.'} "
+            f"{ai_res.error or 'Unable to reach AI service.'} "
             "Your message has been saved — please retry once the model is available."
         )
         if is_jsonb_fallback:
@@ -1240,7 +1240,7 @@ async def stream_chat_with_client_ai_twin(
                 saved_content = (
                     final_text
                     if (ai_available and final_text)
-                    else f"Client AI Twin is currently unavailable: {err_msg or 'Unable to reach Ollama.'}"
+                    else f"Client AI Twin is currently unavailable: {err_msg or 'Unable to reach AI service.'}"
                 )
                 if is_jsonb_fallback:
                     ai_msg_rows = [
@@ -1942,7 +1942,7 @@ async def answer_freelancer_question(
             "confirmed": False,
             "answer": (
                 "Client AI Twin is currently unavailable to answer this question. "
-                "Please retry once Ollama is running."
+                "Please retry once the AI service is available."
             ),
             "structured_response": None,
             "error": ai_res.error,

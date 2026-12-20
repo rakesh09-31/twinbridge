@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
-    """Validate configuration and check Ollama Qwen3:4B availability when not in serverless cold start."""
+    """Validate configuration and check active AI provider availability when not in serverless cold start."""
     settings = get_settings()
     is_serverless = bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
     config_errors = validate_runtime_settings(settings)
@@ -48,7 +48,11 @@ async def lifespan(application: FastAPI):
         ai_health, _models = await ClientAiTwinService(settings).check_model_health()
         application.state.ai_health = ai_health
         if ai_health.model_available:
-            logger.info("Client AI Twin model '%s' is ready via Ollama.", ai_health.configured_model)
+            logger.info(
+                "Client AI Twin model '%s' is ready via %s.",
+                ai_health.configured_model,
+                ai_health.provider,
+            )
         else:
             logger.warning("Client AI Twin model unavailable at startup: %s", ai_health.error_message)
     yield

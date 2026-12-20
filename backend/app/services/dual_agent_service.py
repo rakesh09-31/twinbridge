@@ -14,8 +14,9 @@ from app.schemas.dual_agent import (
     ConflictDetectionOutput,
     DualAgentSummaryOutput,
 )
+from app.services.ai_provider import get_ai_provider
 from app.services.ai_service import ClientAiTwinService
-from app.services.ollama import OllamaProvider, sanitize_untrusted_text, strip_thinking_blocks
+from app.services.ollama import sanitize_untrusted_text, strip_thinking_blocks
 
 TModel = TypeVar("TModel", bound=BaseModel)
 
@@ -83,7 +84,7 @@ class DualAgentService:
 
     def __init__(self, settings: Settings, http_client: httpx.AsyncClient | None = None) -> None:
         self.settings = settings
-        self.provider = OllamaProvider(settings, http_client=http_client)
+        self.provider = get_ai_provider(settings, http_client=http_client)
 
     async def check_model_health(self) -> tuple[AiHealthResponse, list[str]]:
         return await ClientAiTwinService(self.settings, http_client=self.provider.http_client).check_model_health()

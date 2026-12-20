@@ -32,6 +32,12 @@ class Settings(BaseSettings):
     email_from_address: str = ""
     resend_webhook_secret: str = ""
 
+    # Hybrid AI Provider Configuration (ollama for local dev, gemini for cloud production)
+    ai_provider: str = "ollama"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+    gemini_timeout: float = 90.0
+
     # Phase 5 & 6: Ollama & Optional Audio Transcription
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen3:4b"
@@ -102,6 +108,16 @@ class Settings(BaseSettings):
         return bool(self.transcription_api_url.strip())
 
     @property
+    def effective_ai_provider(self) -> str:
+        """Return the normalized active AI provider name ('ollama' or 'gemini')."""
+        return self.ai_provider.strip().lower() or "ollama"
+
+    @property
+    def is_gemini_configured(self) -> bool:
+        """Return True when Gemini API key and model are configured."""
+        return bool(self.gemini_api_key.strip() and self.gemini_model.strip())
+
+    @property
     def effective_search_provider(self) -> str:
         """Return the configured active search provider ('tavily', 'brave', or 'unconfigured')."""
         explicit = self.search_provider.strip().lower()
@@ -137,6 +153,13 @@ def validate_runtime_settings(settings: Settings) -> list[str]:
         errors.append(f"Unsupported ENVIRONMENT '{settings.environment}'. Expected one of {sorted(allowed_envs)}.")
         return errors
 
+    provider = settings.effective_ai_provider
+    allowed_providers = {"ollama", "gemini"}
+    if provider not in allowed_providers:
+        errors.append(
+            f"Unsupported AI_PROVIDER '{settings.ai_provider}'. Expected one of {sorted(allowed_providers)}."
+        )
+
     if env == "production":
         if not settings.supabase_url.strip().startswith("https://"):
             errors.append("Production requires SUPABASE_URL starting with https://.")
@@ -152,12 +175,18 @@ def validate_runtime_settings(settings: Settings) -> list[str]:
         ):
             errors.append("Production CORS_ORIGINS must list explicit trusted non-localhost origins (no '*').")
 
-        ollama_url = settings.ollama_base_url.strip().lower()
-        if not ollama_url:
-            errors.append("Production requires OLLAMA_BASE_URL.")
-        elif ("localhost" in ollama_url or "127.0.0.1" in ollama_url) and not settings.allow_localhost_ollama:
-            errors.append(
-                "Production rejects localhost OLLAMA_BASE_URL unless ALLOW_LOCALHOST_OLLAMA=true is explicitly set."
-            )
+        if provider == "gemini":
+            if not settings.gemini_api_key.strip():
+                errors.append("Production with AI_PROVIDER=gemini requires GEMINI_API_KEY (server-side only).")
+            if not settings.gemini_model.strip():
+                errors.append("Production with AI_PROVIDER=gemini requires GEMINI_MODEL.")
+        elif provider == "ollama":
+            ollama_url = settings.ollama_base_url.strip().lower()
+            if not ollama_url:
+                errors.append("Production requires OLLAMA_BASE_URL.")
+            elif ("localhost" in ollama_url or "127.0.0.1" in ollama_url) and not settings.allow_localhost_ollama:
+                errors.append(
+                    "Production rejects localhost OLLAMA_BASE_URL unless ALLOW_LOCALHOST_OLLAMA=true is explicitly set."
+                )
 
     return errors
