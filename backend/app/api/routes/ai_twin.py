@@ -1,8 +1,12 @@
+import asyncio
 from datetime import datetime, timezone
 import json
+import logging
 import re
 from typing import Any
 import uuid
+
+logger = logging.getLogger(__name__)
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
@@ -1093,24 +1097,28 @@ async def stream_chat_with_client_ai_twin(
             prefer="return=representation",
         )
 
-    memories = await _safe_supabase_get(
-        "client_memory",
-        token,
-        settings,
-        {"client_id": f"eq.{current_user.id}", "order": "created_at.desc", "limit": "100"},
+    async def _empty_list() -> list[dict[str, Any]]:
+        return []
+
+    memories, reqs, proj_reqs, approvals, discovery_state, personal_profile = await asyncio.gather(
+        _safe_supabase_get(
+            "client_memory",
+            token,
+            settings,
+            {"client_id": f"eq.{current_user.id}", "order": "created_at.desc", "limit": "60"},
+        ),
+        _safe_supabase_get("requirements", token, settings, {"project_id": f"eq.{pid}"}) if pid else _empty_list(),
+        _safe_supabase_get("project_requirements", token, settings, {"project_id": f"eq.{pid}"}) if pid else _empty_list(),
+        _safe_supabase_get("approvals", token, settings, {"project_id": f"eq.{pid}"}) if pid else _empty_list(),
+        get_discovery_state(
+            user_id=current_user.id, owner_role="client", token=token, settings=settings, db_fn=supabase_user_request
+        ),
+        get_personal_ai_profile(
+            user_id=current_user.id, owner_role="client", token=token, settings=settings, db_fn=supabase_user_request
+        ),
     )
     ranked_memories = await OrvynAdapter.rank_contextual_memories(
-        query=payload.message, memories=memories, settings=settings, use_embeddings=False, top_k=24
-    )
-    reqs = await _safe_supabase_get("requirements", token, settings, {"project_id": f"eq.{pid}"}) if pid else []
-    proj_reqs = await _safe_supabase_get("project_requirements", token, settings, {"project_id": f"eq.{pid}"}) if pid else []
-    approvals = await _safe_supabase_get("approvals", token, settings, {"project_id": f"eq.{pid}"}) if pid else []
-
-    discovery_state = await get_discovery_state(
-        user_id=current_user.id, owner_role="client", token=token, settings=settings, db_fn=supabase_user_request
-    )
-    personal_profile = await get_personal_ai_profile(
-        user_id=current_user.id, owner_role="client", token=token, settings=settings, db_fn=supabase_user_request
+        query=payload.message, memories=memories, settings=settings, use_embeddings=False, top_k=16
     )
     cmd = detect_discovery_command(payload.message)
     if cmd == "stop":
@@ -1153,14 +1161,29 @@ async def stream_chat_with_client_ai_twin(
         f"AUTHORIZED CONTEXT:\n{rag.context_text}"
     )
 
+    clean_latest = payload.message.strip()
+    valid_prior = [
+        msg
+        for msg in prior_msgs
+        if isinstance(msg, dict) and msg.get("status") != "ai_unavailable" and str(msg.get("content") or "").strip()
+    ]
+    if valid_prior and valid_prior[-1].get("sender_role") == "client" and str(valid_prior[-1].get("content") or "").strip() == clean_latest:
+        valid_prior = valid_prior[:-1]
+
     hist_lines: list[str] = []
-    for msg in prior_msgs[-10:]:
-        if isinstance(msg, dict) and msg.get("status") != "ai_unavailable" and msg.get("content"):
-            who = "Client" if msg.get("sender_role") == "client" else "Client AI Twin"
-            hist_lines.append(f"{who}: {str(msg['content'])[:900]}")
+    for msg in valid_prior[-8:]:
+        who = "Client" if msg.get("sender_role") == "client" else "Client AI Twin"
+        hist_lines.append(f"{who}: {str(msg['content']).strip()[:600]}")
     composed_prompt = (
         f"CONVERSATION_HISTORY:\n{chr(10).join(hist_lines) if hist_lines else '(New conversation)'}\n\n"
-        f"LATEST_MESSAGE:\n{payload.message.strip()}"
+        f"LATEST_MESSAGE:\n{clean_latest}"
+    )
+    logger.info(
+        "Client AI Twin stream start (conv_history=%d, memories=%d, prompt_chars=%d, fallback=%s).",
+        len(hist_lines),
+        len(ranked_memories),
+        len(system_prompt) + len(composed_prompt),
+        is_jsonb_fallback,
     )
 
     async def _ndjson_stream():
@@ -1188,28 +1211,34 @@ async def stream_chat_with_client_ai_twin(
                         lcat = str(discovery_state["last_question_category"])
                         if lcat not in answered:
                             answered.append(lcat)
-                    for sig in extract_deterministic_signals(payload.message, owner_role="client")[:3]:
-                        row = await insert_client_memory(
-                            client_id=current_user.id,
-                            project_id=pid,
-                            category=sig["category"],
-                            content=sig["content"],
-                            source_type="text_message",
-                            evidence=f"Client streaming chat: {payload.message.strip()[:200]}",
-                            confidence=sig["confidence"],
-                            is_confirmed=False,
-                            is_shareable_with_freelancer=False,
-                            existing_memories=memories,
-                            token=token,
-                            settings=settings,
-                            db_fn=supabase_user_request,
+                    try:
+                        for sig in extract_deterministic_signals(payload.message, owner_role="client")[:3]:
+                            row = await insert_client_memory(
+                                client_id=current_user.id,
+                                project_id=pid,
+                                category=sig["category"],
+                                content=sig["content"],
+                                source_type="text_message",
+                                evidence=f"Client streaming chat: {payload.message.strip()[:200]}",
+                                confidence=sig["confidence"],
+                                is_confirmed=False,
+                                is_shareable_with_freelancer=False,
+                                existing_memories=memories,
+                                token=token,
+                                settings=settings,
+                                db_fn=supabase_user_request,
+                            )
+                            if row:
+                                memories.insert(0, row)
+                                extracted_count += 1
+                            cat, _, _ = map_client_category(sig["category"])
+                            if cat not in answered:
+                                answered.append(cat)
+                    except Exception as mem_exc:
+                        logger.warning(
+                            "Client AI Twin post-stream memory insert failed (%s).",
+                            type(mem_exc).__name__,
                         )
-                        if row:
-                            memories.insert(0, row)
-                            extracted_count += 1
-                        cat, _, _ = map_client_category(sig["category"])
-                        if cat not in answered:
-                            answered.append(cat)
 
                 asked = list(discovery_state.get("asked_questions") or [])
                 if discovery_state.get("status") == "active" and "?" in final_text:

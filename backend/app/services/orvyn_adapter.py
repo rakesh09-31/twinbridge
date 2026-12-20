@@ -855,15 +855,17 @@ class OrvynAdapter:
             "containing the final direct answer with no internal reasoning."
         )
 
+        stream_iter = None
         try:
-            async for raw_chunk in provider.stream_chat(
+            stream_iter = provider.stream_chat(
                 system_prompt=stream_sys_prompt,
                 messages=[{"role": "user", "content": prompt_text}],
                 temperature=routing.recommended_temperature,
                 num_predict=routing.num_predict,
                 response_format=_RESPONSE_TEXT_JSON_SCHEMA,
                 think=False,
-            ):
+            )
+            async for raw_chunk in stream_iter:
                 filtered = stream_filter.process_chunk(raw_chunk)
                 if filtered:
                     filtered = extractor.process_chunk(filtered)
@@ -946,3 +948,9 @@ class OrvynAdapter:
                 "ai_available": False,
                 "done": True,
             }
+        finally:
+            if stream_iter is not None and hasattr(stream_iter, "aclose"):
+                try:
+                    await stream_iter.aclose()
+                except Exception:
+                    pass

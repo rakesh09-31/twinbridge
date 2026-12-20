@@ -406,3 +406,111 @@ async def test_gemini_stream_chat_retries_transient_503_before_first_chunk(monke
     assert "".join(chunks) == "Stream recovered"
     assert calls["n"] == 2
     assert len(sleeps) == 1
+
+
+@pytest.mark.anyio
+async def test_client_ai_twin_two_consecutive_streaming_messages(monkeypatch) -> None:
+    """Regression test: msg 1 succeeds, then msg 2 succeeds even when post-stream memory insert fails."""
+    from fastapi.testclient import TestClient
+
+    from app.core.auth import AuthenticatedUser, get_bearer_token, get_current_user
+    from app.core.config import get_settings
+    from app.main import create_app
+
+    conv_id = "11111111-1111-4111-8111-111111111111"
+    user_id = "22222222-2222-4222-8222-222222222222"
+    stored_msgs: list[dict[str, Any]] = []
+    seen_prompts: list[str] = []
+
+    async def fake_supabase(method: str, table: str, token: str, settings: Settings, params=None, json_body=None, prefer=None):
+        if method == "GET" and table == "client_ai_conversations":
+            return [{"id": conv_id, "client_id": user_id, "project_id": None, "title": "General"}]
+        if method == "GET" and table == "client_ai_messages":
+            return list(stored_msgs)
+        if method == "POST" and table == "client_ai_messages":
+            row = {"id": f"msg-{len(stored_msgs) + 1}", **(json_body or {})}
+            stored_msgs.append(row)
+            return [row]
+        if method == "GET" and table == "client_memory":
+            return []
+        return []
+
+    async def fake_get_discovery(**_kwargs):
+        return {"status": "active", "answered_categories": [], "asked_questions": []}
+
+    async def fake_save_discovery(**kwargs):
+        return kwargs.get("state") or {"status": "active"}
+
+    async def fake_get_profile(**_kwargs):
+        return {}
+
+    async def fake_insert_memory(**_kwargs):
+        raise RuntimeError("Simulated transient Supabase memory write failure")
+
+    async def fake_stream_chat(*, user_message, user_prompt, system_prompt, twinbridge_role, settings, **_kwargs):
+        seen_prompts.append(user_prompt or user_message)
+        reply = f"Reply #{len(seen_prompts)} for: {user_message}"
+        yield {
+            "assistant": "Client AI Twin",
+            "twinbridge_role": twinbridge_role,
+            "intent": "GENERAL",
+            "badge": "General",
+            "color": "#7047ff",
+            "model": DEFAULT_GEMINI_MODEL,
+            "content": reply,
+            "done": False,
+        }
+        yield {
+            "assistant": "Client AI Twin",
+            "twinbridge_role": twinbridge_role,
+            "intent": "GENERAL",
+            "badge": "General",
+            "color": "#7047ff",
+            "model": DEFAULT_GEMINI_MODEL,
+            "content": "",
+            "full_text": reply,
+            "ai_available": True,
+            "done": True,
+        }
+
+    monkeypatch.setattr("app.api.routes.ai_twin.supabase_user_request", fake_supabase)
+    monkeypatch.setattr("app.api.routes.ai_twin.get_discovery_state", fake_get_discovery)
+    monkeypatch.setattr("app.api.routes.ai_twin.save_discovery_state", fake_save_discovery)
+    monkeypatch.setattr("app.api.routes.ai_twin.get_personal_ai_profile", fake_get_profile)
+    monkeypatch.setattr("app.api.routes.ai_twin.insert_client_memory", fake_insert_memory)
+    monkeypatch.setattr("app.api.routes.ai_twin.OrvynAdapter.stream_chat", fake_stream_chat)
+
+    get_settings.cache_clear()
+    app = create_app()
+    app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
+        id=user_id, email="client@example.com", role="client"
+    )
+    app.dependency_overrides[get_bearer_token] = lambda: "fake-token"
+
+    with TestClient(app) as client:
+        r1 = client.post(
+            "/api/client/ai-twin/chat/stream",
+            json={"conversation_id": conv_id, "message": "Hello"},
+        )
+        assert r1.status_code == 200
+        ev1 = [json.loads(line) for line in r1.text.strip().splitlines() if line.strip()]
+        assert ev1[-1]["done"] is True
+        assert ev1[-1]["ai_available"] is True
+
+        # Second message includes a preference so insert_client_memory is invoked and raises
+        r2 = client.post(
+            "/api/client/ai-twin/chat/stream",
+            json={"conversation_id": conv_id, "message": "I prefer minimalist dark blue designs"},
+        )
+        assert r2.status_code == 200
+        ev2 = [json.loads(line) for line in r2.text.strip().splitlines() if line.strip()]
+        assert ev2[-1]["done"] is True
+        assert ev2[-1]["ai_available"] is True
+
+    # Verify turn 2 includes turn 1 history without duplicating turn 2
+    assert len(seen_prompts) == 2
+    assert "(New conversation)" in seen_prompts[0]
+    assert "Client: Hello" in seen_prompts[1]
+    assert "Reply #1 for: Hello" in seen_prompts[1]
+    assert seen_prompts[1].count("I prefer minimalist dark blue designs") == 1
+    get_settings.cache_clear()
