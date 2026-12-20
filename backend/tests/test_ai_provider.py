@@ -730,3 +730,37 @@ async def test_gemini_stream_timeout_after_first_chunk_never_retries() -> None:
 
     assert received == ["First chunk "]
     assert len(hits) == 1  # NEVER retried or fell back after emitting first chunk
+
+
+@pytest.mark.anyio
+async def test_gemini_stream_timeout_skips_stalled_primary_when_fallback_model_configured() -> None:
+    """Reproduces the exact ~23s remaining-budget path: stalled primary stream skips directly to fallback model."""
+    hits: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        hits.append(url)
+        if "gemini-3.8-flash" in url:
+            raise httpx.ReadTimeout("Primary model stalled")
+        if "gemini-2.5-flash" in url and ":generateContent" in url:
+            return httpx.Response(
+                200,
+                json={"candidates": [{"content": {"parts": [{"text": "Saved by fallback model"}]}}]},
+            )
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = GeminiProvider(
+            _make_gemini_settings(
+                gemini_model="gemini-3.8-flash",
+                gemini_fallback_model="gemini-2.5-flash",
+                gemini_timeout=45.0,
+            ),
+            http_client=client,
+        )
+        chunks = [c async for c in provider.stream_chat(system_prompt="s", messages=[{"role": "user", "content": "hi"}])]
+
+    assert "".join(chunks) == "Saved by fallback model"
+    # Primary stream timed out once, then went straight to fallback model (did NOT re-stall primary generateContent)
+    assert sum("gemini-3.8-flash" in u for u in hits) == 1
+    assert sum("gemini-2.5-flash:generateContent" in u for u in hits) == 1

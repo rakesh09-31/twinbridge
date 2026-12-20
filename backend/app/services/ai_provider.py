@@ -442,6 +442,7 @@ class GeminiProvider:
         num_predict: int | None = None,
         response_format: str | dict[str, Any] | None = None,
         think: bool = False,
+        _skip_primary: bool = False,
     ) -> OllamaResult:
         """Send a non-streaming generateContent request to Gemini and return a normalized OllamaResult."""
         if not self.api_key:
@@ -458,7 +459,10 @@ class GeminiProvider:
         effective_temp = float(temperature if temperature is not None else self.temperature)
         started = time.monotonic()
         total_budget = max(effective_timeout, 1.0)
-        candidate_models = [self.model] + ([self.fallback_model] if self.fallback_model else [])
+        if _skip_primary and self.fallback_model:
+            candidate_models = [self.fallback_model]
+        else:
+            candidate_models = [self.model] + ([self.fallback_model] if self.fallback_model else [])
         last_err: str | None = None
         timed_out = False
 
@@ -828,11 +832,13 @@ class GeminiProvider:
             remaining_after_stream = total_budget - (time.monotonic() - started)
             can_fallback = timed_out_before_chunk or last_status in (_RETRYABLE_STATUS_CODES | {404})
             if can_fallback and remaining_after_stream > 2.0:
+                skip_primary = bool(timed_out_before_chunk and self.fallback_model)
                 logger.warning(
-                    "Gemini streamGenerateContent unavailable (model=%s, status=%s, timed_out_before_chunk=%s); attempting non-streaming generateContent fallback (remaining=%.1fs).",
+                    "Gemini streamGenerateContent unavailable (model=%s, status=%s, timed_out_before_chunk=%s, skip_primary=%s); attempting non-streaming generateContent fallback (remaining=%.1fs).",
                     self.model,
                     last_status,
                     timed_out_before_chunk,
+                    skip_primary,
                     remaining_after_stream,
                 )
                 fallback_res = await self.chat(
@@ -843,6 +849,7 @@ class GeminiProvider:
                     num_predict=num_predict,
                     response_format=response_format,
                     think=think,
+                    _skip_primary=skip_primary,
                 )
                 if fallback_res.available and fallback_res.content:
                     yield fallback_res.content
