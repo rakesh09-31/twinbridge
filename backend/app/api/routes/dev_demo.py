@@ -55,7 +55,7 @@ async def get_demo_environment_status(
             p_res = await client.get(
                 f"{settings.supabase_url}/rest/v1/projects",
                 headers=headers,
-                params={"client_id": f"in.({','.join(client_ids)})", "select": "id,title,client_id,status"},
+                params={"client_id": f"in.({','.join(client_ids)})", "select": "id,project_title,client_id,status"},
             )
             projects = p_res.json() if p_res.status_code == 200 and isinstance(p_res.json(), list) else []
             pids = [p["id"] for p in projects]

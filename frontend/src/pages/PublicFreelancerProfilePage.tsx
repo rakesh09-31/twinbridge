@@ -240,6 +240,10 @@ export function PublicFreelancerProfilePage() {
 
   const handleOpenChat = () => {
     if (!profile?.username) return;
+    if (role === 'freelancer') {
+      navigate('/freelancer/messages');
+      return;
+    }
     const qs = selectedProjectId ? `?projectId=${encodeURIComponent(selectedProjectId)}` : '';
     navigate(`/client/workspace/${encodeURIComponent(profile.username)}${qs}`);
   };

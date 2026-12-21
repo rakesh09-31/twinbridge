@@ -156,8 +156,8 @@ export function FreelancerWorkPage() {
   return (
     <PortalLayout
       portalRole="freelancer"
-      title="My Work"
-      subtitle="Accept or decline client invitations and inspect requirements & attachments for your active projects."
+      title="My Projects"
+      subtitle="View all projects you are handling for clients, track status and deadlines, and open project workspaces."
     >
       {error && (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
@@ -215,21 +215,21 @@ export function FreelancerWorkPage() {
       )}
 
       {loading ? (
-        <div className="flex items-center justify-center rounded-2xl border border-sky-200/80 bg-white py-14 text-xs text-slate-500 dark:border-slate-800 dark:bg-[#0F1E36]">
-          <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading your invitations and projects...
+        <div className="flex items-center justify-center rounded-2xl border border-slate-200 bg-white py-14 text-xs text-slate-500 dark:border-[#242424] dark:bg-[#101010]">
+          <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#B85CFF]" /> Loading your projects and invitations...
         </div>
       ) : projects.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-sky-200 bg-white p-10 text-center dark:border-slate-700 dark:bg-[#0F1E36]">
-          <Briefcase className="mx-auto h-8 w-8 text-blue-600 dark:text-sky-400" />
-          <p className="mt-3 text-sm font-semibold text-[#0B1F3A] dark:text-white">No project assignments yet</p>
+        <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center dark:border-[#242424] dark:bg-[#101010]">
+          <Briefcase className="mx-auto h-8 w-8 text-[#B85CFF]" />
+          <p className="mt-3 text-sm font-semibold text-slate-900 dark:text-white">No project assignments yet</p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             Client invitations and accepted engagements will appear here.
           </p>
           <Link
-            to="/freelancer/explore"
-            className="mt-4 inline-flex items-center rounded-xl bg-gradient-to-r from-[#0F294A] via-blue-600 to-violet-600 px-4 py-2 text-xs font-semibold text-white"
+            to="/app/explore"
+            className="tb-hero-gradient mt-4 inline-flex items-center rounded-xl px-4 py-2 text-xs font-semibold text-white"
           >
-            Explore Projects
+            Explore Clients
           </Link>
         </div>
       ) : (
@@ -314,9 +314,9 @@ export function FreelancerWorkPage() {
                     <button
                       type="button"
                       onClick={() => void openDetail(proj.id)}
-                      className="rounded-lg bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-[#0F294A] hover:bg-sky-100 dark:bg-slate-800 dark:text-sky-200"
+                      className="rounded-lg border border-[#B85CFF]/40 bg-[#B85CFF]/15 px-2.5 py-1 text-[11px] font-semibold text-[#B85CFF] transition hover:bg-[#B85CFF]/25"
                     >
-                      Open Brief
+                      Open Project
                     </button>
                   )}
                 </div>
@@ -324,7 +324,7 @@ export function FreelancerWorkPage() {
             ))}
           </div>
 
-          <section className="rounded-2xl border border-sky-200/80 bg-white p-6 shadow-sm lg:col-span-3 dark:border-slate-800 dark:bg-[#0F1E36]">
+          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-3 dark:border-[#242424] dark:bg-[#101010]">
             {loadingDetail ? (
               <div className="flex items-center justify-center py-12 text-xs text-slate-500">
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading project workspace...

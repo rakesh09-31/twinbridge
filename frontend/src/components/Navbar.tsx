@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Bell, Bot, LogIn, LogOut, MessageSquare, Moon, Settings, ShieldCheck, Sun, UserPlus } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { getDashboardPathForRole, useAuth } from '../contexts/AuthContext';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { fetchUnreadCounts, fetchUnreadNotificationCount } from '../services/api';
 import { NotificationBadge } from './phase11/NotificationBadge';
 
@@ -30,26 +31,52 @@ export function Navbar({ isDark, onToggleTheme }: NavbarProps) {
   };
 
   useEffect(() => {
-    if (!session?.access_token) {
+    const token = session?.access_token;
+    if (!token) {
       setUnreadCount(0);
       setNotifUnreadCount(0);
       return;
     }
     let cancelled = false;
-    void fetchUnreadCounts(session.access_token)
-      .then((res) => {
-        if (!cancelled) setUnreadCount(res.total_unread);
-      })
-      .catch(() => {});
-    void fetchUnreadNotificationCount(session.access_token)
-      .then((res) => {
-        if (!cancelled) setNotifUnreadCount(res.unread_count);
-      })
-      .catch(() => {});
+    const refreshCounts = () => {
+      void fetchUnreadCounts(token)
+        .then((res) => {
+          if (!cancelled) setUnreadCount(res.total_unread);
+        })
+        .catch(() => {});
+      void fetchUnreadNotificationCount(token)
+        .then((res) => {
+          if (!cancelled) setNotifUnreadCount(res.unread_count);
+        })
+        .catch(() => {});
+    };
+    refreshCounts();
+
+    if (!isSupabaseConfigured || !supabase || !user?.id) {
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const channel = supabase
+      .channel(`navbar-badges-${user.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${user.id}` },
+        () => refreshCounts(),
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'messages' },
+        () => refreshCounts(),
+      )
+      .subscribe();
+
     return () => {
       cancelled = true;
+      void supabase?.removeChannel(channel);
     };
-  }, [session?.access_token]);
+  }, [location.pathname, session?.access_token, user?.id]);
 
   const messagesPath = role === 'freelancer' ? '/freelancer/messages' : '/client/messages';
   const settingsPath = role === 'freelancer' ? '/freelancer/settings' : '/client/settings';

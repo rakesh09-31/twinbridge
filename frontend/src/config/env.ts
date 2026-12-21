@@ -19,12 +19,23 @@ function pointsToLocalhost(url: string): boolean {
 export function resolveApiBaseUrl(
   rawUrl: string = rawApiBaseUrl,
   devMode: boolean = isDevBuild,
-  browserOnLocalhost: boolean = isBrowserOnLocalhost(),
+  _browserOnLocalhost: boolean = isBrowserOnLocalhost(),
 ): { apiBaseUrl: string; apiConfigError: string | null } {
   let normalized = rawUrl.trim().replace(/\/+$/, '');
   if (devMode) {
+    // Mirror production: use same-origin relative /api/* routes so the Vite dev proxy
+    // forwards requests to http://127.0.0.1:8000 unless an explicit override is provided.
+    if (!rawApiUrlPresent(normalized) || normalized === '/api') {
+      return {
+        apiBaseUrl: '',
+        apiConfigError: null,
+      };
+    }
+    if (normalized.endsWith('/api')) {
+      normalized = normalized.slice(0, -4).replace(/\/+$/, '');
+    }
     return {
-      apiBaseUrl: normalized || 'http://localhost:8000',
+      apiBaseUrl: normalized,
       apiConfigError: null,
     };
   }
@@ -37,7 +48,7 @@ export function resolveApiBaseUrl(
     };
   }
 
-  if (pointsToLocalhost(normalized) && !browserOnLocalhost) {
+  if (pointsToLocalhost(normalized)) {
     return {
       apiBaseUrl: '',
       apiConfigError:

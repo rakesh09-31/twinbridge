@@ -13,6 +13,7 @@ from app.api.routes.domain import _validate_uuid, supabase_user_request
 from app.core.auth import get_bearer_token, get_current_user, get_supabase_service_headers
 from app.core.config import Settings, get_settings
 from app.schemas.auth import AuthenticatedUser
+from app.services.notification_engine import create_in_app_notification_service
 
 router = APIRouter(prefix="/social", tags=["social-network"])
 
@@ -473,6 +474,43 @@ async def toggle_post_like(
             prefer="return=minimal",
         )
         liked = True
+        # Create an idempotent like notification for the post owner (never self-notify)
+        try:
+            post_rows = await _safe_list(
+                "freelancer_posts",
+                token,
+                settings,
+                {"id": f"eq.{clean_id}", "select": "id,author_id,title,content", "limit": "1"},
+            )
+            if post_rows:
+                post = post_rows[0]
+                owner_id = str(post.get("author_id") or "")
+                if owner_id and owner_id != current_user.id:
+                    owners = await _fetch_public_profiles([owner_id], settings)
+                    owner_username = (owners.get(owner_id) or {}).get("username") or ""
+                    liker_name = current_user.full_name or current_user.username or "Someone"
+                    preview = str(post.get("title") or post.get("content") or "your post")[:140]
+                    await create_in_app_notification_service(
+                        settings=settings,
+                        recipient_user_id=owner_id,
+                        event_type="post_liked",
+                        category="project",
+                        title=f"{liker_name} liked your post",
+                        message=preview,
+                        action_url=f"/app/freelancers/{owner_username}" if owner_username else "/app/notifications",
+                        idempotency_key=f"like:{clean_id}:{current_user.id}",
+                        entity_type="post",
+                        entity_id=clean_id,
+                        metadata={
+                            "sender_id": current_user.id,
+                            "sender_name": liker_name,
+                            "sender_username": current_user.username,
+                            "sender_avatar_url": getattr(current_user, "avatar_url", None),
+                            "post_id": clean_id,
+                        },
+                    )
+        except Exception:
+            pass
 
     all_likes = await _safe_list(
         "freelancer_post_likes", token, settings, {"post_id": f"eq.{clean_id}", "select": "user_id"}

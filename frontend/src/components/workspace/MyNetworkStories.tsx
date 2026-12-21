@@ -218,8 +218,22 @@ export function MyNetworkStories({
     inactive.sort((a, b) => (a.username || '').localeCompare(b.username || ''));
 
     const entries: Array<
-      | { kind: 'active'; id: string; username: string; fullName: string; group: StoryGroup; groupIndex: number }
-      | { kind: 'inactive'; id: string; username: string; fullName: string }
+      | {
+          kind: 'active';
+          id: string;
+          username: string;
+          fullName: string;
+          avatarUrl?: string | null;
+          group: StoryGroup;
+          groupIndex: number;
+        }
+      | {
+          kind: 'inactive';
+          id: string;
+          username: string;
+          fullName: string;
+          avatarUrl?: string | null;
+        }
     > = [];
 
     for (const grp of otherGroups) {
@@ -230,6 +244,7 @@ export function MyNetworkStories({
         id: grp.authorId,
         username: grp.username,
         fullName: grp.fullName,
+        avatarUrl: grp.avatarUrl,
         group: grp,
         groupIndex: info.groupIndex,
       });
@@ -241,6 +256,7 @@ export function MyNetworkStories({
         id: member.id,
         username: member.username,
         fullName: member.fullName,
+        avatarUrl: member.avatarUrl,
       });
     }
 
@@ -539,9 +555,18 @@ export function MyNetworkStories({
           const avatarNode = (
             <div className="relative">
               <div className={`rounded-full transition duration-200 group-hover:scale-105 ${ringClass}`}>
-                <div className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-white bg-slate-100 text-xs font-semibold tracking-wide text-slate-800 sm:h-14 sm:w-14 dark:border-[#101010] dark:bg-[#1a1a1f] dark:text-zinc-100">
-                  {getInitials(entry.fullName || entry.username)}
-                </div>
+                {entry.avatarUrl ? (
+                  <img
+                    src={entry.avatarUrl}
+                    alt={entry.fullName || entry.username}
+                    draggable={false}
+                    className="h-12 w-12 rounded-full border-2 border-white object-cover sm:h-14 sm:w-14 dark:border-[#101010]"
+                  />
+                ) : (
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-white bg-slate-100 text-xs font-semibold tracking-wide text-slate-800 sm:h-14 sm:w-14 dark:border-[#101010] dark:bg-[#1a1a1f] dark:text-zinc-100">
+                    {getInitials(entry.fullName || entry.username)}
+                  </div>
+                )}
               </div>
               {!isActive && (
                 <span

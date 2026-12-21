@@ -26,10 +26,10 @@ import type {
 } from '../types/freelancerAi';
 
 const STARTER_PROMPTS = [
-  'Hello! Get to know my tech stack and workflow.',
-  'I mostly build with React, TypeScript, and FastAPI.',
-  'Review my active project scope and missing details.',
-  'Ask me about my coding architecture and preferences.',
+  'What should I reply to this client?',
+  'Explain what the client expects for my active project.',
+  'Prepare a professional progress update.',
+  'What requirements are still pending?',
 ];
 
 const ACTIVE_CONV_STORAGE_KEY = 'tb_freelancer_twin_active_conv';
@@ -355,9 +355,9 @@ export function FreelancerAIAssistantPage() {
         aiOnline={modelReady}
         error={error}
         starterPrompts={STARTER_PROMPTS}
-        emptyGreeting={`Hello${overview?.freelancer.full_name ? `, ${overview.freelancer.full_name.split(' ')[0]}` : ''}! I am your personal AI Twin.`}
-        emptySubtitle="I learn your tech stack, coding style, design preferences, and workflows naturally through conversation and your authorized codebases."
-        composerPlaceholder="Message My AI Twin (say 'Stop asking questions' anytime)..."
+        emptyGreeting={`Freelancer AI${overview?.freelancer.full_name ? ` — hi ${overview.freelancer.full_name.split(' ')[0]}` : ''}`}
+        emptySubtitle="Your intelligent project and client communication assistant. Ask about requirements, technical approaches, or draft client replies (nothing is sent automatically)."
+        composerPlaceholder="Ask Freelancer AI about projects, code, or drafting a client reply..."
         discoveryStatus={discStatus}
         pendingMemoryCount={pendingCount}
         streamMode={streamMode}

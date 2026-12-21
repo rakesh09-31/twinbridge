@@ -26,16 +26,28 @@ test('resolveApiBaseUrl uses explicit production URL and avoids double /api pref
   assert.equal(withApi.apiConfigError, null);
 });
 
-test('resolveApiBaseUrl falls back to localhost:8000 in development mode', () => {
-  const res = resolveApiBaseUrl('', true, true);
-  assert.equal(res.apiBaseUrl, 'http://localhost:8000');
-  assert.equal(res.apiConfigError, null);
+test('resolveApiBaseUrl uses same-origin /api via Vite proxy in development mode', () => {
+  const unset = resolveApiBaseUrl('', true, true);
+  assert.equal(unset.apiBaseUrl, '');
+  assert.equal(unset.apiConfigError, null);
+
+  const slashApi = resolveApiBaseUrl('/api', true, true);
+  assert.equal(slashApi.apiBaseUrl, '');
+  assert.equal(slashApi.apiConfigError, null);
+
+  const explicit = resolveApiBaseUrl('http://localhost:8000/api/', true, true);
+  assert.equal(explicit.apiBaseUrl, 'http://localhost:8000');
+  assert.equal(explicit.apiConfigError, null);
 });
 
 test('resolveApiBaseUrl rejects localhost URL on non-localhost production build', () => {
   const localhost = resolveApiBaseUrl('http://localhost:8000', false, false);
   assert.equal(localhost.apiBaseUrl, '');
   assert.ok(localhost.apiConfigError?.includes('localhost'));
+
+  const localhostPreview = resolveApiBaseUrl('http://localhost:8000', false, true);
+  assert.equal(localhostPreview.apiBaseUrl, '');
+  assert.ok(localhostPreview.apiConfigError?.includes('localhost'));
 });
 
 test('api client rejects invalid tokens, uses redirect manual, and distinguishes deployment protection redirects', async () => {

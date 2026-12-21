@@ -23,6 +23,7 @@ from app.api.routes.domain import (
     supabase_user_request,
 )
 from app.services.learning_engine import analyze_human_chat_for_owner
+from app.services.notification_engine import create_in_app_notification_service
 
 router = APIRouter(prefix="/conversations", tags=["chat"])
 
@@ -303,6 +304,7 @@ async def list_conversations(
                     "role": "client",
                     "username": ident.get("username"),
                     "full_name": ident.get("full_name") or "Project Client",
+                    "avatar_url": ident.get("avatar_url"),
                 }
             )
         for m in member_rows:
@@ -315,6 +317,7 @@ async def list_conversations(
                         "role": m.get("member_role") or "freelancer",
                         "username": ident.get("username"),
                         "full_name": ident.get("full_name") or "Collaborator",
+                        "avatar_url": ident.get("avatar_url"),
                     }
                 )
 
@@ -465,6 +468,7 @@ async def get_conversation_detail(
                 "role": "client",
                 "username": ident.get("username"),
                 "full_name": ident.get("full_name") or "Project Client",
+                "avatar_url": ident.get("avatar_url"),
             }
         )
     for m in member_rows:
@@ -477,6 +481,7 @@ async def get_conversation_detail(
                     "role": m.get("member_role") or "freelancer",
                     "username": ident.get("username"),
                     "full_name": ident.get("full_name") or "Collaborator",
+                    "avatar_url": ident.get("avatar_url"),
                 }
             )
 
@@ -720,6 +725,46 @@ async def send_conversation_message(
                     token=token,
                     settings=settings,
                     use_llm=True,
+                )
+        except Exception:
+            pass
+
+    # Notify other conversation participants (recipient only, idempotent)
+    if isinstance(msg, dict) and msg.get("id"):
+        try:
+            member_rows = await _get_project_members(project_id, token, settings)
+            recipient_ids: set[str] = set()
+            if project and project.get("client_id"):
+                recipient_ids.add(str(project["client_id"]))
+            for m in member_rows:
+                if m.get("user_id"):
+                    recipient_ids.add(str(m["user_id"]))
+            recipient_ids.discard(current_user.id)
+            sender_label = current_user.full_name or current_user.username or "Someone"
+            preview = (payload.content.strip() or "Sent an attachment")[:180]
+            conv_id_str = str(conv["id"])
+            msg_id_str = str(msg["id"])
+            for rid in recipient_ids:
+                background_tasks.add_task(
+                    create_in_app_notification_service,
+                    settings=settings,
+                    recipient_user_id=rid,
+                    event_type="new_message",
+                    category="communication",
+                    title=f"New message from {sender_label}",
+                    message=preview,
+                    action_url=f"/app/messages/{conv_id_str}",
+                    idempotency_key=f"msg:{msg_id_str}:{rid}",
+                    project_id=project_id,
+                    entity_type="message",
+                    entity_id=msg_id_str,
+                    metadata={
+                        "sender_id": current_user.id,
+                        "sender_name": sender_label,
+                        "sender_username": current_user.username,
+                        "sender_avatar_url": getattr(current_user, "avatar_url", None),
+                        "conversation_id": conv_id_str,
+                    },
                 )
         except Exception:
             pass

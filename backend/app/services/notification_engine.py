@@ -4,10 +4,83 @@ from __future__ import annotations
 
 from typing import Any
 
+import httpx
+
 from app.api.routes.domain import supabase_user_request
+from app.core.auth import get_supabase_service_headers
 from app.core.config import Settings
 from app.schemas.phase11 import NotificationEventInput
 from app.services.communications import get_email_provider, get_whatsapp_provider
+
+
+async def create_in_app_notification_service(
+    *,
+    settings: Settings,
+    recipient_user_id: str,
+    event_type: str,
+    category: str,
+    title: str,
+    message: str,
+    action_url: str,
+    idempotency_key: str,
+    project_id: str | None = None,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> bool:
+    """Create a single idempotent in-app notification for a recipient via server-side Supabase headers.
+
+    Used when an action is performed by user A (e.g. message sent, post liked) that notifies user B,
+    where user A's RLS token cannot insert rows owned by user B. Never exposes secrets.
+    """
+    if (
+        not recipient_user_id
+        or not settings.is_supabase_configured
+        or not settings.effective_secret_key
+        or "example.supabase.co" in settings.supabase_url
+    ):
+        return False
+
+    base_url = settings.supabase_url.rstrip("/")
+    headers = {**get_supabase_service_headers(settings), "Content-Type": "application/json"}
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            check = await client.get(
+                f"{base_url}/rest/v1/notifications",
+                headers=headers,
+                params={
+                    "user_id": f"eq.{recipient_user_id}",
+                    "idempotency_key": f"eq.{idempotency_key}",
+                    "select": "id",
+                    "limit": "1",
+                },
+            )
+            if check.status_code == 200 and isinstance(check.json(), list) and check.json():
+                return False
+
+            resp = await client.post(
+                f"{base_url}/rest/v1/notifications",
+                headers={**headers, "Prefer": "return=minimal"},
+                json={
+                    "user_id": recipient_user_id,
+                    "project_id": project_id,
+                    "event_type": event_type,
+                    "channel": "in_app",
+                    "category": category,
+                    "entity_type": entity_type,
+                    "entity_id": entity_id,
+                    "action_url": action_url,
+                    "idempotency_key": idempotency_key,
+                    "title": title[:160],
+                    "message": message[:500],
+                    "delivery_status": "unread",
+                    "is_read": False,
+                    "metadata": metadata or {},
+                },
+            )
+            return resp.status_code in (200, 201, 204)
+    except Exception:
+        return False
 
 CATEGORY_PREF_MAP: dict[str, str] = {
     "project": "notify_project_updates",

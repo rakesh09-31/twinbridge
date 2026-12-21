@@ -14,6 +14,7 @@ export interface ConversationParticipant {
   role: string;
   username: string | null;
   full_name: string | null;
+  avatar_url?: string | null;
 }
 
 export interface ChatAttachment {

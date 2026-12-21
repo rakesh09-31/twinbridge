@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Compass, FolderKanban, Layers, Loader2, Search, Sparkles } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { DiscoverClientsSection } from '../components/DiscoverClientsSection';
 import { DiscoverFreelancersSection } from '../components/DiscoverFreelancersSection';
 import { PortalLayout } from '../components/PortalLayout';
 import { useAuth } from '../contexts/AuthContext';
@@ -80,7 +81,11 @@ export function ExplorePage() {
     <PortalLayout
       portalRole={portalRole}
       title="Explore"
-      subtitle="Discover public projects, collaboration opportunities, and portfolio showcases."
+      subtitle={
+        portalRole === 'freelancer'
+          ? 'Discover clients, review their public project expectations, and connect directly.'
+          : 'Discover public projects, collaboration opportunities, and portfolio showcases.'
+      }
     >
       <div className="space-y-5">
         {/* Search & Filters */}
@@ -114,7 +119,7 @@ export function ExplorePage() {
             {(
               [
                 ['all', 'All'],
-                ['freelancers', 'Freelancers'],
+                ['freelancers', portalRole === 'freelancer' ? 'Clients' : 'Freelancers'],
                 ['projects', 'Projects'],
                 ['portfolios', 'Portfolios'],
                 ['collaboration', 'Collaboration'],
@@ -148,9 +153,16 @@ export function ExplorePage() {
           </div>
         ) : (
           <div className="space-y-6">
-            {(tab === 'all' || tab === 'freelancers') && (
-              <DiscoverFreelancersSection compact={tab === 'all'} limit={tab === 'freelancers' ? 24 : 8} showFilters={tab === 'freelancers'} />
-            )}
+            {(tab === 'all' || tab === 'freelancers') &&
+              (portalRole === 'freelancer' ? (
+                <DiscoverClientsSection externalSearch={search} externalCategory={categoryFilter} />
+              ) : (
+                <DiscoverFreelancersSection
+                  compact={tab === 'all'}
+                  limit={tab === 'freelancers' ? 24 : 8}
+                  showFilters={tab === 'freelancers'}
+                />
+              ))}
 
             {tab !== 'portfolios' && tab !== 'freelancers' && (
               <section className="space-y-3">

@@ -209,3 +209,40 @@ export interface PublicFreelancerDetailResponse {
   structured_skills: Array<{ id: string; skill_name: string; proficiency_level: SkillLevel }>;
   portfolio: PortfolioItem[];
 }
+
+export interface DiscoverClientRequirement {
+  id: string;
+  requirement_title: string;
+  requirement_description: string;
+  priority: RequirementPriority;
+}
+
+export interface DiscoverClientProject {
+  id: string;
+  client_id: string;
+  project_title: string;
+  description: string;
+  category: string;
+  status: string;
+  budget_min: number | null;
+  budget_max: number | null;
+  currency: string;
+  deadline: string | null;
+  updated_at?: string;
+  requirements: DiscoverClientRequirement[];
+}
+
+export interface DiscoverClientProfile {
+  id: string;
+  username: string;
+  full_name: string | null;
+  avatar_url: string | null;
+  bio: string;
+  location: string;
+  skills: string[];
+  profile_completion: number;
+  company_name: string;
+  industry: string;
+  company_description: string;
+  public_projects: DiscoverClientProject[];
+}

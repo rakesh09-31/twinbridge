@@ -85,9 +85,10 @@ async function parseJsonOrThrowHtmlError<T>(response: Response, path: string): P
 
 function describeFetchFailure(endpoint: string, actionLabel: string, err: unknown): ApiError {
   const reason = err instanceof Error ? err.message : 'Network error';
-  const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+  const targetOrigin =
+    getBaseUrl() || (typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '');
   return new ApiError(
-    `${actionLabel} at ${endpoint} (${reason}). Check your network connection and verify ${origin || 'the TwinBridge API'} is reachable.`,
+    `${actionLabel} at ${endpoint} (${reason}). Check your network connection and verify ${targetOrigin || 'the TwinBridge API'} is reachable.`,
   );
 }
 
@@ -1528,7 +1529,28 @@ export async function fetchDualAgentSummary(
 // Freelancer Discovery API (Whitelisted Public Fields Only)
 // ---------------------------------------------------------------------------
 
-import type { PublicFreelancerDetailResponse, PublicFreelancerProfile } from '../types/portal';
+import type {
+  DiscoverClientProfile,
+  PublicFreelancerDetailResponse,
+  PublicFreelancerProfile,
+} from '../types/portal';
+
+export async function discoverClients(
+  accessToken: string,
+  params?: { search?: string; category?: string; location?: string; limit?: number; offset?: number },
+): Promise<{ clients: DiscoverClientProfile[]; total: number }> {
+  const qs = new URLSearchParams();
+  if (params?.search) qs.set('search', params.search);
+  if (params?.category && params.category !== 'all') qs.set('category', params.category);
+  if (params?.location) qs.set('location', params.location);
+  if (params?.limit) qs.set('limit', String(params.limit));
+  if (params?.offset) qs.set('offset', String(params.offset));
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return authorizedJson<{ clients: DiscoverClientProfile[]; total: number }>(
+    `/api/clients/discover${suffix}`,
+    accessToken,
+  );
+}
 
 export async function discoverFreelancers(
   accessToken: string,

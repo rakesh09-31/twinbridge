@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Bot, Briefcase, Compass, FolderKanban, Home, PlusSquare, UserCircle2 } from 'lucide-react';
+import { Bot, Briefcase, Compass, FolderKanban, Home, UserCircle2 } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import type { UserRole } from '../types/auth';
 
@@ -42,8 +42,8 @@ export function PortalLayout({
     : [
         { label: 'Home', to: '/freelancer/dashboard', icon: Home, end: true },
         { label: 'Explore', to: '/app/explore', icon: Compass },
-        { label: 'Create', to: '/app/create', icon: PlusSquare },
-        { label: 'Jobs', to: '/freelancer/work', icon: Briefcase },
+        { label: 'Freelancer AI', to: '/freelancer/ai-assistant', icon: Bot, isCenter: true },
+        { label: 'My Projects', to: '/freelancer/work', icon: Briefcase },
         { label: 'Profile', to: '/freelancer/profile', icon: UserCircle2 },
       ];
 

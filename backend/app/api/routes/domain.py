@@ -1877,3 +1877,148 @@ async def get_public_freelancer_profile(
         "structured_skills": skills,
         "portfolio": portfolio,
     }
+
+
+@router.get("/clients/discover", summary="Discover Public Client Profiles & Expectations")
+async def discover_clients(
+    search: str = Query(default="", max_length=120),
+    category: str = Query(default="", max_length=80),
+    location: str = Query(default="", max_length=80),
+    limit: int = Query(default=30, ge=1, le=50),
+    offset: int = Query(default=0, ge=0),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Return public client profile fields and their publicly shared projects/requirements only."""
+    profiles = await _service_get_rows(
+        "profiles",
+        settings,
+        {
+            "role": "eq.client",
+            "select": "id,username,full_name,avatar_url,bio,location,skills,profile_completion",
+            "order": "profile_completion.desc",
+            "limit": "100",
+        },
+    )
+    cids = [str(p["id"]) for p in profiles if p.get("id") and str(p["id"]) != current_user.id]
+    if not cids:
+        return {"clients": [], "total": 0}
+
+    in_clause = f"in.({','.join(cids[:100])})"
+    company_rows = await _service_get_rows(
+        "client_company_profiles",
+        settings,
+        {
+            "user_id": in_clause,
+            "select": "user_id,company_name,industry,company_description,website",
+        },
+    )
+    company_by_cid = {str(r["user_id"]): r for r in company_rows if r.get("user_id")}
+
+    public_projects = await _service_get_rows(
+        "projects",
+        settings,
+        {
+            "client_id": in_clause,
+            "visibility": "eq.public",
+            "select": "id,client_id,project_title,description,category,status,budget_min,budget_max,currency,deadline,updated_at",
+            "order": "updated_at.desc",
+        },
+    )
+    proj_ids = [str(pr["id"]) for pr in public_projects if pr.get("id")]
+    reqs_by_pid: dict[str, list[dict[str, Any]]] = {}
+    if proj_ids:
+        req_rows = await _service_get_rows(
+            "project_requirements",
+            settings,
+            {
+                "project_id": f"in.({','.join(proj_ids[:100])})",
+                "select": "id,project_id,requirement_title,requirement_description,priority",
+            },
+        )
+        for rr in req_rows:
+            pid = str(rr.get("project_id") or "")
+            if pid:
+                reqs_by_pid.setdefault(pid, []).append(
+                    {
+                        "id": rr.get("id"),
+                        "requirement_title": rr.get("requirement_title"),
+                        "requirement_description": rr.get("requirement_description"),
+                        "priority": rr.get("priority"),
+                    }
+                )
+
+    projects_by_cid: dict[str, list[dict[str, Any]]] = {}
+    for pr in public_projects:
+        cid = str(pr.get("client_id") or "")
+        if cid:
+            projects_by_cid.setdefault(cid, []).append(
+                {
+                    **pr,
+                    "requirements": reqs_by_pid.get(str(pr.get("id") or ""), []),
+                }
+            )
+
+    q = search.strip().lower()
+    cat_q = category.strip().lower()
+    loc_q = location.strip().lower()
+    results: list[dict[str, Any]] = []
+
+    for p in profiles:
+        cid = str(p.get("id") or "")
+        if not cid or cid == current_user.id:
+            continue
+        comp = company_by_cid.get(cid)
+        c_projects = projects_by_cid.get(cid, [])
+        p_skills = list(p.get("skills") or [])
+
+        if cat_q and cat_q != "all":
+            if not any(cat_q in str(pr.get("category") or "").lower() for pr in c_projects):
+                continue
+
+        if loc_q and loc_q not in str(p.get("location") or "").lower():
+            continue
+
+        if q:
+            proj_text = " ".join(
+                f"{pr.get('project_title') or ''} {pr.get('description') or ''} {pr.get('category') or ''} "
+                + " ".join(
+                    f"{r.get('requirement_title') or ''} {r.get('requirement_description') or ''}"
+                    for r in pr.get("requirements", [])
+                )
+                for pr in c_projects
+            )
+            haystack = " ".join(
+                [
+                    str(p.get("full_name") or ""),
+                    str(p.get("username") or ""),
+                    str(p.get("bio") or ""),
+                    str((comp or {}).get("company_name") or ""),
+                    str((comp or {}).get("industry") or ""),
+                    " ".join(str(s) for s in p_skills),
+                    proj_text,
+                ]
+            ).lower()
+            if q not in haystack:
+                continue
+
+        results.append(
+            {
+                "id": cid,
+                "username": p.get("username") or "",
+                "full_name": p.get("full_name"),
+                "avatar_url": p.get("avatar_url"),
+                "bio": p.get("bio") or "",
+                "location": p.get("location") or "",
+                "skills": p_skills,
+                "profile_completion": p.get("profile_completion") or 0,
+                "company_name": (comp or {}).get("company_name") or "",
+                "industry": (comp or {}).get("industry") or "",
+                "company_description": (comp or {}).get("company_description") or "",
+                "public_projects": c_projects,
+            }
+        )
+
+    total = len(results)
+    sliced = results[offset : offset + limit]
+    return {"clients": sliced, "total": total}
