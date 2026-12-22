@@ -25,6 +25,7 @@ import { DualAgentCommunicationPage } from './pages/DualAgentCommunicationPage';
 import { ExplorePage } from './pages/ExplorePage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { FreelancerAIAssistantPage } from './pages/FreelancerAIAssistantPage';
+import { FreelancerClientWorkspacePage } from './pages/FreelancerClientWorkspacePage';
 import { FreelancerAIProjectPage } from './pages/FreelancerAIProjectPage';
 import { FreelancerDashboardPage } from './pages/FreelancerDashboardPage';
 import { FreelancerExploreProjectsPage } from './pages/FreelancerExploreProjectsPage';
@@ -285,6 +286,14 @@ export function App() {
               }
             />
             <Route
+              path="/freelancer/work/:projectId"
+              element={
+                <ProtectedRoute allowedRoles={['freelancer']}>
+                  <FreelancerWorkPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="/freelancer/settings"
               element={
                 <ProtectedRoute allowedRoles={['freelancer']}>
@@ -305,6 +314,14 @@ export function App() {
               element={
                 <ProtectedRoute allowedRoles={['freelancer']}>
                   <MessagesPage portalRole="freelancer" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/freelancer/workspace/:username"
+              element={
+                <ProtectedRoute allowedRoles={['freelancer']}>
+                  <FreelancerClientWorkspacePage />
                 </ProtectedRoute>
               }
             />

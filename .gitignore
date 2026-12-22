@@ -32,3 +32,4 @@ Thumbs.db
 *.log
 # Supabase temporary files
 supabase/.temp/
+

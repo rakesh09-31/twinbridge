@@ -173,12 +173,12 @@ export function FreelancerAiTab({ freelancer }: FreelancerAiTabProps) {
         setMessages((prev) => [
           ...prev,
           userBubble,
-          { id: assistantId, role: 'assistant', content: '', timestamp: nowLabel, model: 'qwen3:4b' },
+          { id: assistantId, role: 'assistant', content: '', timestamp: nowLabel, model: 'Gemini' },
         ]);
       } else {
         setMessages((prev) => [
           ...prev.filter((m) => !m.failed),
-          { id: assistantId, role: 'assistant', content: '', timestamp: nowLabel, model: 'qwen3:4b' },
+          { id: assistantId, role: 'assistant', content: '', timestamp: nowLabel, model: 'Gemini' },
         ]);
       }
 
@@ -218,7 +218,7 @@ export function FreelancerAiTab({ freelancer }: FreelancerAiTabProps) {
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantId
-                    ? { ...m, content: finalText, model: chunk.model || 'qwen3:4b' }
+                    ? { ...m, content: finalText, model: chunk.model || 'Gemini' }
                     : m,
                 ),
               );
@@ -267,7 +267,7 @@ export function FreelancerAiTab({ freelancer }: FreelancerAiTabProps) {
                     ? {
                         ...m,
                         content: fallbackRes.reply,
-                        model: fallbackRes.model || 'qwen3:4b',
+                        model: fallbackRes.model || 'Gemini',
                         failed: false,
                       }
                     : m,
@@ -436,7 +436,7 @@ export function FreelancerAiTab({ freelancer }: FreelancerAiTabProps) {
               </span>
             </div>
             <p className="truncate text-[11px] text-slate-500 dark:text-zinc-400">
-              AI-generated responses powered by ORVYN + Qwen3:4B • Not {freelancer.full_name} in person
+              AI-generated responses powered by Gemini • Not {freelancer.full_name} in person
             </p>
           </div>
         </div>
@@ -666,7 +666,7 @@ export function FreelancerAiTab({ freelancer }: FreelancerAiTabProps) {
                     >
                       {isUser
                         ? 'You'
-                        : `${freelancer.full_name} • Personal AI Assistant (${m.model || 'qwen3:4b'})`}
+                        : `${freelancer.full_name} • Personal AI Assistant (${m.model || 'Gemini'})`}
                     </span>
                     <span className="text-[10px] opacity-60">{m.timestamp}</span>
                   </div>

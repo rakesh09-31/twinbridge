@@ -300,9 +300,16 @@ export function ClientDashboardPage() {
       {error && (
         <div
           role="alert"
-          className="rounded-2xl border border-rose-500/40 bg-rose-950/30 px-4 py-3 text-xs font-medium text-rose-200"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/40 bg-rose-950/30 px-4 py-3 text-xs font-medium text-rose-200"
         >
-          {error}
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void loadHome()}
+            className="rounded-full border border-rose-400/50 bg-rose-500/20 px-3 py-1 text-[11px] font-semibold text-rose-100 hover:bg-rose-500/30"
+          >
+            Retry
+          </button>
         </div>
       )}
 
@@ -310,7 +317,7 @@ export function ClientDashboardPage() {
         <div className="flex items-center justify-center py-12 text-xs text-slate-400">
           <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#B85CFF]" /> Loading your network…
         </div>
-      ) : (
+      ) : error ? null : (
         <>
           {/* B. MY NETWORK — Instagram-Style Stories Row (Hidden Scrollbar) */}
           <MyNetworkStories

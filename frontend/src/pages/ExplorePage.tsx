@@ -5,7 +5,7 @@ import { DiscoverClientsSection } from '../components/DiscoverClientsSection';
 import { DiscoverFreelancersSection } from '../components/DiscoverFreelancersSection';
 import { PortalLayout } from '../components/PortalLayout';
 import { useAuth } from '../contexts/AuthContext';
-import { exploreFreelancerProjects, fetchFreelancerPortfolio, fetchProjects } from '../services/api';
+import { fetchProjects } from '../services/api';
 import type { ExploreProjectItem, PortfolioItem, Project } from '../types/portal';
 import { formatBudgetRange, formatDateShort } from '../utils/format';
 
@@ -29,20 +29,19 @@ export function ExplorePage() {
 
   const loadExplore = useCallback(async () => {
     if (!session?.access_token) return;
+    if (portalRole === 'freelancer') {
+      // Freelancer Explore focuses exclusively on client discovery (handled by DiscoverClientsSection).
+      setProjects([]);
+      setPortfolio([]);
+      setLoading(false);
+      setError(null);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
-      if (portalRole === 'freelancer') {
-        const [projRows, portRows] = await Promise.all([
-          exploreFreelancerProjects(session.access_token, {}),
-          fetchFreelancerPortfolio(session.access_token).catch(() => []),
-        ]);
-        setProjects(projRows);
-        setPortfolio(portRows);
-      } else {
-        const projRows = await fetchProjects(session.access_token);
-        setProjects(projRows);
-      }
+      const projRows = await fetchProjects(session.access_token);
+      setProjects(projRows);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load discovery feed.');
     } finally {
@@ -77,15 +76,24 @@ export function ExplorePage() {
     );
   });
 
+  if (portalRole === 'freelancer') {
+    return (
+      <PortalLayout
+        portalRole="freelancer"
+        wide
+        title="Explore"
+        subtitle="Discover clients, review their profiles, and connect directly."
+      >
+        <DiscoverClientsSection />
+      </PortalLayout>
+    );
+  }
+
   return (
     <PortalLayout
       portalRole={portalRole}
       title="Explore"
-      subtitle={
-        portalRole === 'freelancer'
-          ? 'Discover clients, review their public project expectations, and connect directly.'
-          : 'Discover public projects, collaboration opportunities, and portfolio showcases.'
-      }
+      subtitle="Discover public projects, collaboration opportunities, and portfolio showcases."
     >
       <div className="space-y-5">
         {/* Search & Filters */}
@@ -119,7 +127,7 @@ export function ExplorePage() {
             {(
               [
                 ['all', 'All'],
-                ['freelancers', portalRole === 'freelancer' ? 'Clients' : 'Freelancers'],
+                ['freelancers', 'Freelancers'],
                 ['projects', 'Projects'],
                 ['portfolios', 'Portfolios'],
                 ['collaboration', 'Collaboration'],
@@ -153,16 +161,13 @@ export function ExplorePage() {
           </div>
         ) : (
           <div className="space-y-6">
-            {(tab === 'all' || tab === 'freelancers') &&
-              (portalRole === 'freelancer' ? (
-                <DiscoverClientsSection externalSearch={search} externalCategory={categoryFilter} />
-              ) : (
-                <DiscoverFreelancersSection
-                  compact={tab === 'all'}
-                  limit={tab === 'freelancers' ? 24 : 8}
-                  showFilters={tab === 'freelancers'}
-                />
-              ))}
+            {(tab === 'all' || tab === 'freelancers') && (
+              <DiscoverFreelancersSection
+                compact={tab === 'all'}
+                limit={tab === 'freelancers' ? 24 : 8}
+                showFilters={tab === 'freelancers'}
+              />
+            )}
 
             {tab !== 'portfolios' && tab !== 'freelancers' && (
               <section className="space-y-3">
@@ -198,7 +203,7 @@ export function ExplorePage() {
                         <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-[11px] text-slate-500 dark:border-slate-800">
                           <span>{formatBudgetRange(p.budget_min, p.budget_max, p.currency)}</span>
                           <Link
-                            to={portalRole === 'client' ? `/client/projects/${p.id}` : '/freelancer/work'}
+                            to={`/client/projects/${p.id}`}
                             className="font-semibold text-[#0F294A] hover:underline dark:text-sky-300"
                           >
                             View →
@@ -221,9 +226,7 @@ export function ExplorePage() {
                 {filteredPortfolio.length === 0 ? (
                   <div className="rounded-3xl border border-dashed border-slate-200 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-[#0F1E36]">
                     <Compass className="mx-auto mb-2 h-5 w-5 text-slate-400" />
-                    {portalRole === 'client'
-                      ? 'Invite freelancers by @username on a project to review their collaboration work.'
-                      : 'Add portfolio entries in Create or Portfolio to showcase your work here.'}
+                    Invite freelancers by @username on a project to review their collaboration work.
                   </div>
                 ) : (
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

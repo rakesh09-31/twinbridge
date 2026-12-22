@@ -41,6 +41,12 @@ CREATE POLICY direct_conversations_participant_insert
     ON public.direct_conversations FOR INSERT TO authenticated
     WITH CHECK (participant_a_id = auth.uid() OR participant_b_id = auth.uid());
 
+DROP POLICY IF EXISTS direct_conversations_participant_update ON public.direct_conversations;
+CREATE POLICY direct_conversations_participant_update
+    ON public.direct_conversations FOR UPDATE TO authenticated
+    USING (participant_a_id = auth.uid() OR participant_b_id = auth.uid())
+    WITH CHECK (participant_a_id = auth.uid() OR participant_b_id = auth.uid());
+
 DROP POLICY IF EXISTS direct_messages_participant_select ON public.direct_messages;
 CREATE POLICY direct_messages_participant_select
     ON public.direct_messages FOR SELECT TO authenticated
@@ -63,3 +69,17 @@ CREATE POLICY direct_messages_participant_insert
               AND (dc.participant_a_id = auth.uid() OR dc.participant_b_id = auth.uid())
         )
     );
+
+DROP POLICY IF EXISTS direct_messages_participant_update ON public.direct_messages;
+CREATE POLICY direct_messages_participant_update
+    ON public.direct_messages FOR UPDATE TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.direct_conversations dc
+            WHERE dc.id = conversation_id
+              AND (dc.participant_a_id = auth.uid() OR dc.participant_b_id = auth.uid())
+        )
+    );
+
+-- Refresh PostgREST schema cache so /rest/v1/direct_conversations and /rest/v1/direct_messages are immediately visible.
+NOTIFY pgrst, 'reload schema';

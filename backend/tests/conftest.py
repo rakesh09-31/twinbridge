@@ -11,6 +11,12 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
+def _default_test_ai_provider_to_ollama(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep legacy unit tests that instantiate Settings() isolated from backend/.env AI_PROVIDER=gemini."""
+    monkeypatch.setenv("AI_PROVIDER", "ollama")
+
+
+@pytest.fixture(autouse=True)
 def _serialize_live_ollama_tests(request: pytest.FixtureRequest) -> Generator[None, None, None]:
     """Ensure live Ollama tests never run concurrently against the same local Ollama daemon."""
     if "live" not in request.node.name.lower():

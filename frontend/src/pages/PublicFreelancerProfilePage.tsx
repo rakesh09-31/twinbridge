@@ -27,6 +27,7 @@ import {
   addPostComment,
   createProfileVideo,
   createSocialPost,
+  createOrGetDirectConversation,
   createWorkExperience,
   deleteProfileVideo,
   deleteSocialPost,
@@ -238,14 +239,16 @@ export function PublicFreelancerProfilePage() {
     }
   };
 
-  const handleOpenChat = () => {
-    if (!profile?.username) return;
-    if (role === 'freelancer') {
-      navigate('/freelancer/messages');
-      return;
+  const handleOpenChat = async () => {
+    if (!profile?.id || !accessToken) return;
+    setError(null);
+    try {
+      const res = await createOrGetDirectConversation(accessToken, profile.id);
+      const base = role === 'freelancer' ? '/freelancer/messages' : '/client/messages';
+      navigate(`${base}?direct=${encodeURIComponent(res.conversation.id)}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to open direct chat.');
     }
-    const qs = selectedProjectId ? `?projectId=${encodeURIComponent(selectedProjectId)}` : '';
-    navigate(`/client/workspace/${encodeURIComponent(profile.username)}${qs}`);
   };
 
   const handleAddExperience = async (e: FormEvent) => {

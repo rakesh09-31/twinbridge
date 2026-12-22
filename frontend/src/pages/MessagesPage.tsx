@@ -18,7 +18,8 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { DirectUserChatPanel } from '../components/chat/DirectUserChatPanel';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
 import {
@@ -57,8 +58,21 @@ interface MessagesPageProps {
 
 export function MessagesPage({ portalRole }: MessagesPageProps) {
   const { conversationId } = useParams<{ conversationId?: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const directParam = searchParams.get('direct');
+  const [chatMode, setChatMode] = useState<'direct' | 'projects'>(
+    directParam ? 'direct' : conversationId ? 'projects' : 'direct',
+  );
   const { user, session } = useAuth();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (directParam) {
+      setChatMode('direct');
+    } else if (conversationId) {
+      setChatMode('projects');
+    }
+  }, [conversationId, directParam]);
 
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [authorizedProjects, setAuthorizedProjects] = useState<Project[]>([]);
@@ -437,18 +451,56 @@ export function MessagesPage({ portalRole }: MessagesPageProps) {
           <div>
             <h1 className="text-sm font-bold text-slate-900 dark:text-white">Direct Messages</h1>
             <p className="hidden text-[11px] text-slate-500 sm:block dark:text-zinc-400">
-              Human-to-human collaboration with authorized project partners
+              {chatMode === 'direct'
+                ? 'Private 1:1 conversations with any client or freelancer'
+                : 'Project-based conversations with authorized collaborators'}
             </p>
           </div>
         </div>
-        <Link
-          to={portalRole === 'client' ? '/client/ai-twin' : '/freelancer/ai-assistant'}
-          className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-[#00C8F5] hover:border-[#00C8F5] dark:border-[#242424] dark:bg-[#151515]"
-        >
-          My Personal AI Clone
-        </Link>
+        <div className="flex items-center gap-2">
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-semibold dark:border-[#242424] dark:bg-[#151515]">
+            <button
+              type="button"
+              onClick={() => setChatMode('direct')}
+              className={`rounded-lg px-2.5 py-1 transition ${
+                chatMode === 'direct'
+                  ? 'tb-hero-gradient text-white'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
+              }`}
+            >
+              Direct
+            </button>
+            <button
+              type="button"
+              onClick={() => setChatMode('projects')}
+              className={`rounded-lg px-2.5 py-1 transition ${
+                chatMode === 'projects'
+                  ? 'tb-hero-gradient text-white'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
+              }`}
+            >
+              Project Chats
+            </button>
+          </div>
+          <Link
+            to={portalRole === 'client' ? '/client/ai-twin' : '/freelancer/ai-assistant'}
+            className="hidden rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-[#00C8F5] hover:border-[#00C8F5] sm:inline-block dark:border-[#242424] dark:bg-[#151515]"
+          >
+            My Personal AI Clone
+          </Link>
+        </div>
       </div>
 
+      {chatMode === 'direct' ? (
+        <div className="flex min-h-0 w-full flex-1 p-3 sm:p-4">
+          <DirectUserChatPanel
+            initialConversationId={directParam}
+            onSelectConversation={(id) => {
+              setSearchParams({ direct: id }, { replace: true });
+            }}
+          />
+        </div>
+      ) : (
       <div className="grid min-h-0 w-full flex-1 overflow-hidden bg-white md:grid-cols-12 dark:bg-[#0A0A0A]">
         {/* Conversation List Column */}
         <section
@@ -889,6 +941,7 @@ export function MessagesPage({ portalRole }: MessagesPageProps) {
           )}
         </section>
       </div>
+      )}
     </div>
   );
 }

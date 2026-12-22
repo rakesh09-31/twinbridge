@@ -438,7 +438,10 @@ async def get_bearer_token(
     """Extract and validate presence of an Authorization Bearer token."""
     if credentials is None or credentials.scheme.lower() != "bearer" or not credentials.credentials.strip():
         raise _unauthorized("Missing or malformed Authorization Bearer token.")
-    return credentials.credentials.strip()
+    token = credentials.credentials.strip()
+    if token.lower() in {"undefined", "null"}:
+        raise _unauthorized("Invalid or expired Supabase access token.")
+    return token
 
 
 async def get_current_user(

@@ -800,3 +800,50 @@ async def test_gemini_stream_timeout_skips_stalled_primary_when_fallback_model_c
     # Primary stream timed out once, then went straight to fallback model (did NOT re-stall primary generateContent)
     assert sum("gemini-3.8-flash" in u for u in hits) == 1
     assert sum("gemini-2.5-flash:generateContent" in u for u in hits) == 1
+
+
+def test_effective_ai_provider_defaults_to_gemini_when_key_set() -> None:
+    s_with_key = Settings(_env_file=None, ai_provider="", gemini_api_key="test-key")
+    assert s_with_key.effective_ai_provider == "gemini"
+
+    s_without_key = Settings(_env_file=None, ai_provider="", gemini_api_key="")
+    assert s_without_key.effective_ai_provider == "ollama"
+
+    s_explicit_ollama = Settings(_env_file=None, ai_provider="ollama", gemini_api_key="test-key")
+    assert s_explicit_ollama.effective_ai_provider == "ollama"
+
+
+@pytest.mark.anyio
+async def test_gemini_non_default_model_auto_fallbacks_to_default_on_503() -> None:
+    hits: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        hits.append(url)
+        if "gemini-3.8-flash" in url:
+            return httpx.Response(
+                503,
+                json={"error": {"status": "UNAVAILABLE", "message": "High demand"}},
+            )
+        if "gemini-3.5-flash-lite" in url and ":generateContent" in url:
+            return httpx.Response(
+                200,
+                json={"candidates": [{"content": {"parts": [{"text": "Recovered on flash-lite"}]}}]},
+            )
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = GeminiProvider(
+            _make_gemini_settings(
+                gemini_model="gemini-3.8-flash",
+                gemini_fallback_model="",
+                gemini_timeout=45.0,
+            ),
+            http_client=client,
+        )
+        assert provider.fallback_model == DEFAULT_GEMINI_MODEL
+        chunks = [c async for c in provider.stream_chat(system_prompt="s", messages=[{"role": "user", "content": "hi"}])]
+
+    assert "".join(chunks) == "Recovered on flash-lite"
+    assert not any("gemini-3.8-flash:generateContent" in u for u in hits)
+    assert sum("gemini-3.5-flash-lite:generateContent" in u for u in hits) == 1

@@ -65,3 +65,17 @@ test('api client rejects invalid tokens, uses redirect manual, and distinguishes
   assert.ok(apiSrc.includes("'/api/client/connected-freelancers'"));
   assert.equal(apiSrc.includes('Verify VITE_API_BASE_URL is correct'), false);
 });
+
+test('FreelancerAiTab does not hardcode qwen3:4b as the provider label', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const src = fs.readFileSync(
+    path.resolve(__dirname, '..', 'src', 'components', 'workspace', 'FreelancerAiTab.tsx'),
+    'utf8',
+  );
+  assert.equal(src.includes('qwen3:4b'), false);
+  assert.equal(src.includes('Qwen3:4B'), false);
+  assert.ok(src.includes('Gemini'));
+});

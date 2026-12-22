@@ -364,6 +364,9 @@ class GeminiProvider:
         raw_fallback = str(getattr(settings, "gemini_fallback_model", "") or "").strip()
         if raw_fallback.startswith("models/"):
             raw_fallback = raw_fallback.split("models/", 1)[-1].strip()
+        self._explicit_fallback = bool(raw_fallback and raw_fallback != self.model)
+        if not raw_fallback and self.model.lower() != DEFAULT_GEMINI_MODEL.lower():
+            raw_fallback = DEFAULT_GEMINI_MODEL
         self.fallback_model = raw_fallback if (raw_fallback and raw_fallback != self.model) else ""
         self.timeout_seconds = float(getattr(settings, "gemini_timeout", 90.0) or 90.0)
         self.temperature = float(getattr(settings, "ai_temperature", 0.4))
@@ -467,8 +470,10 @@ class GeminiProvider:
         total_budget = max(effective_timeout, 1.0)
         if _skip_primary and self.fallback_model:
             candidate_models = [self.fallback_model]
+        elif self._explicit_fallback and self.fallback_model:
+            candidate_models = [self.model, self.fallback_model]
         else:
-            candidate_models = [self.model] + ([self.fallback_model] if self.fallback_model else [])
+            candidate_models = [self.model]
         last_err: str | None = None
         timed_out = False
 
@@ -608,8 +613,10 @@ class GeminiProvider:
                 if res.available:
                     return res
                 # Only fall back on explicit unavailable/retryable errors (never 400/401/403).
+                # Auto-populated default fallback only triggers on transient overload/timeouts (not permanent 404).
+                fallback_statuses = (_RETRYABLE_STATUS_CODES | {404}) if self._explicit_fallback else _RETRYABLE_STATUS_CODES
                 if idx == 0 and len(candidate_models) > 1 and (
-                    status_code in (_RETRYABLE_STATUS_CODES | {404}) or status_code is None
+                    status_code in fallback_statuses or status_code is None
                 ):
                     logger.warning(
                         "Gemini primary model '%s' unavailable (status=%s); trying configured fallback '%s'.",
@@ -838,7 +845,7 @@ class GeminiProvider:
             remaining_after_stream = total_budget - (time.monotonic() - started)
             can_fallback = timed_out_before_chunk or last_status in (_RETRYABLE_STATUS_CODES | {404})
             if can_fallback and remaining_after_stream > 2.0:
-                skip_primary = bool(timed_out_before_chunk and self.fallback_model)
+                skip_primary = bool(self.fallback_model and can_fallback)
                 logger.warning(
                     "Gemini streamGenerateContent unavailable (model=%s, status=%s, timed_out_before_chunk=%s, skip_primary=%s); attempting non-streaming generateContent fallback (remaining=%.1fs).",
                     self.model,

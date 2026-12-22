@@ -50,7 +50,7 @@ export function FreelancerProjectAnalysis({ analysis, running, onRunAnalysis }: 
 
       {!analysis ? (
         <div className="rounded-xl border border-dashed border-sky-200 p-6 text-center text-xs text-slate-500 dark:border-slate-700">
-          No saved analysis yet. Click <strong>Run Project Analysis</strong> to analyze confirmed requirements, technical risks, and missing details using Qwen3:4B.
+          No saved analysis yet. Click <strong>Run Project Analysis</strong> to analyze confirmed requirements, technical risks, and missing details using TwinBridge AI.
         </div>
       ) : (
         <div className="space-y-4">

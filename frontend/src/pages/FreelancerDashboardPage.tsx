@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2, MessageSquare, Plus } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Bell, Loader2, MessageSquare, Search, Settings } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
 import { PortalLayout } from '../components/PortalLayout';
-import { SocialFeedSection } from '../components/SocialFeedSection';
 import {
   formatRelativeTime,
   MyNetworkStories,
@@ -15,15 +14,15 @@ import {
   createNetworkStory,
   createStoryHighlight,
   deleteNetworkStory,
+  fetchConnectedClients,
   fetchConversations,
   fetchFreelancerDashboard,
-  fetchFreelancerPortfolio,
-  fetchFreelancerSkills,
   fetchNetworkStories,
   fetchProfileFollowing,
   fetchStoryHighlights,
   markStoryViewed,
   respondToInvitation,
+  type ConnectedClientItem,
 } from '../services/api';
 import type { ConversationSummary } from '../types/chat';
 import type {
@@ -31,11 +30,7 @@ import type {
   StoryHighlightCollection,
 } from '../types/clientWorkspace';
 import type { FollowUserItem } from '../types/social';
-import type {
-  FreelancerDashboardResponse,
-  FreelancerSkill,
-  PortfolioItem,
-} from '../types/portal';
+import type { ExploreProjectItem, FreelancerDashboardResponse } from '../types/portal';
 import { formatBudgetRange } from '../utils/format';
 
 function getInitials(name: string): string {
@@ -72,23 +67,25 @@ function sortConversationsByLatest(items: ConversationSummary[]): ConversationSu
   });
 }
 
-function getOtherParticipant(conv: ConversationSummary, currentUserId: string) {
-  return (
-    conv.participants.find((p) => p.user_id && p.user_id !== currentUserId) ||
-    conv.participants[0] ||
-    null
-  );
+function sortConnectionsByLatest(items: ConnectedClientItem[]): ConnectedClientItem[] {
+  return [...items].sort((a, b) => {
+    const aHas = a.has_messages ? 1 : 0;
+    const bHas = b.has_messages ? 1 : 0;
+    if (aHas !== bHas) return bHas - aHas;
+    return (b.last_message_at || '').localeCompare(a.last_message_at || '');
+  });
 }
 
 export function FreelancerDashboardPage() {
   const { user, profile, session } = useAuth();
+  const navigate = useNavigate();
   const [dashboard, setDashboard] = useState<FreelancerDashboardResponse | null>(null);
-  const [portfolio, setPortfolio] = useState<PortfolioItem[]>([]);
-  const [skills, setSkills] = useState<FreelancerSkill[]>([]);
+  const [connections, setConnections] = useState<ConnectedClientItem[]>([]);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [stories, setStories] = useState<NetworkStoryItem[]>([]);
   const [following, setFollowing] = useState<FollowUserItem[]>([]);
   const [highlights, setHighlights] = useState<StoryHighlightCollection[]>([]);
+  const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [respondingId, setRespondingId] = useState<string | null>(null);
@@ -100,10 +97,9 @@ export function FreelancerDashboardPage() {
     setLoading(true);
     setError(null);
     try {
-      const [data, port, sk, convRes, storyRes, hlRes, folRes] = await Promise.all([
-        fetchFreelancerDashboard(accessToken),
-        fetchFreelancerPortfolio(accessToken).catch(() => []),
-        fetchFreelancerSkills(accessToken).catch(() => []),
+      const [connRes, data, convRes, storyRes, hlRes, folRes] = await Promise.all([
+        fetchConnectedClients(accessToken),
+        fetchFreelancerDashboard(accessToken).catch(() => null),
         fetchConversations(accessToken).catch(() => []),
         fetchNetworkStories(accessToken).catch(() => ({ stories: [] })),
         fetchStoryHighlights(accessToken).catch(() => ({ highlights: [] })),
@@ -111,15 +107,14 @@ export function FreelancerDashboardPage() {
           ? fetchProfileFollowing(accessToken, user.id).catch(() => ({ users: [] }))
           : Promise.resolve({ users: [] }),
       ]);
-      setDashboard(data);
-      setPortfolio(port);
-      setSkills(sk);
+      setConnections(sortConnectionsByLatest(connRes.connections || []));
+      if (data) setDashboard(data);
       setConversations(sortConversationsByLatest(Array.isArray(convRes) ? convRes : []));
       setStories(storyRes.stories || []);
       setHighlights(hlRes.highlights || []);
       setFollowing(folRes.users || []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load freelancer feed.');
+      setError(err instanceof Error ? err.message : 'Unable to load your connections.');
     } finally {
       setLoading(false);
     }
@@ -222,11 +217,21 @@ export function FreelancerDashboardPage() {
     (user?.user_metadata?.primary_skill as string | undefined) ||
     'Creator';
 
-  // Deduplicated network members: ALL following + ALL connected conversation participants
+  // Deduplicated network members: ALL accepted connections + ALL following + ALL conversation participants
   const storyNetworkMembers = useMemo<StoryNetworkMember[]>(() => {
     const map = new Map<string, StoryNetworkMember>();
+    for (const c of connections) {
+      if (!c.client_id || c.client_id === user?.id || map.has(c.client_id)) continue;
+      map.set(c.client_id, {
+        id: c.client_id,
+        username: c.username,
+        fullName: c.full_name,
+        avatarUrl: c.avatar_url,
+        primarySkill: 'Client',
+      });
+    }
     for (const f of following) {
-      if (!f.id || f.id === user?.id) continue;
+      if (!f.id || f.id === user?.id || map.has(f.id)) continue;
       map.set(f.id, {
         id: f.id,
         username: f.username,
@@ -247,8 +252,25 @@ export function FreelancerDashboardPage() {
         });
       }
     }
+    for (const proj of dashboard?.assigned_projects || []) {
+      const cp = (proj as ExploreProjectItem).client_profile;
+      if (!cp?.id || cp.id === user?.id || map.has(cp.id)) continue;
+      map.set(cp.id, {
+        id: cp.id,
+        username: cp.username || cp.id.slice(0, 8),
+        fullName: cp.full_name || cp.username || 'Client',
+        avatarUrl: cp.avatar_url || null,
+        primarySkill: 'Client',
+      });
+    }
     return Array.from(map.values());
-  }, [conversations, following, user?.id]);
+  }, [connections, conversations, dashboard?.assigned_projects, following, user?.id]);
+
+  const handleOpenClientChat = (item: ConnectedClientItem) => {
+    navigate(
+      `/freelancer/workspace/${encodeURIComponent(item.username)}?clientId=${encodeURIComponent(item.client_id)}&projectId=${encodeURIComponent(item.project_id)}`,
+    );
+  };
 
   const handleCreateStory = async (caption: string, file: File | null) => {
     if (!accessToken) return;
@@ -286,116 +308,161 @@ export function FreelancerDashboardPage() {
     void markStoryViewed(accessToken, storyId).catch(() => {});
   };
 
+  const filteredConnections = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return connections;
+    return connections.filter((c) => {
+      const hay = [c.full_name, c.username, c.project_title, c.last_message_preview]
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [connections, search]);
+
   return (
-    <PortalLayout portalRole="freelancer">
-      {/* 1. Freelancer Welcome Banner */}
-      <section className="tb-hero-gradient tb-neon-glow rounded-3xl p-5 text-white shadow-lg sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-1">
-            <span className="inline-block rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
-              {primarySkill}
-            </span>
-            <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Welcome back, {freelancerName}</h1>
-            <p className="text-xs text-white/90 sm:text-sm">
+    <PortalLayout portalRole="freelancer" wide>
+      {/* A. Welcome Banner — Unified with Client Home */}
+      <section className="tb-hero-gradient tb-neon-glow flex flex-wrap items-center justify-between gap-4 rounded-3xl p-5 text-white shadow-lg sm:p-6">
+        <div className="flex min-w-0 items-center gap-3.5">
+          {profile?.avatar_url ? (
+            <img
+              src={profile.avatar_url}
+              alt={freelancerName}
+              className="h-14 w-14 shrink-0 rounded-full object-cover ring-2 ring-white/50"
+            />
+          ) : (
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-white/20 text-sm font-bold text-white ring-2 ring-white/40">
+              {getInitials(freelancerName)}
+            </div>
+          )}
+          <div className="min-w-0">
+            <h1 className="truncate text-lg font-bold tracking-tight text-white sm:text-2xl">
+              Welcome back, <span className="font-extrabold">@{username}</span>
+            </h1>
+            <p className="mt-0.5 text-xs text-white/90 sm:text-[13px]">
+              {freelancerName} • {primarySkill}
               {dashboard
-                ? `${dashboard.active_projects_count} active projects • ${dashboard.pending_invitations_count} invitations`
-                : 'Connect with clients, manage projects, and collaborate with Freelancer AI.'}
+                ? ` • ${dashboard.active_projects_count} active projects • ${dashboard.pending_invitations_count} invitations`
+                : ' • Stay connected with your clients.'}
             </p>
           </div>
+        </div>
 
+        <div className="flex items-center gap-2">
           <Link
-            to="/freelancer/ai-assistant"
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#050505] px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#151515]"
+            to="/app/notifications"
+            title="Notifications"
+            aria-label="Notifications"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-white/15 text-white backdrop-blur transition hover:bg-white/25"
           >
-            <Plus className="h-4 w-4 text-[#00C8F5]" />
-            Freelancer AI
+            <Bell className="h-4 w-4" />
+          </Link>
+          <Link
+            to="/freelancer/settings"
+            title="Settings"
+            aria-label="Settings"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-white/15 text-white backdrop-blur transition hover:bg-white/25"
+          >
+            <Settings className="h-4 w-4" />
           </Link>
         </div>
       </section>
 
-      {/* 2. Your Network / Stories (single section only) */}
-      <MyNetworkStories
-        currentUser={{
-          id: user?.id || '',
-          fullName: freelancerName,
-          username,
-          avatarUrl: profile?.avatar_url,
-        }}
-        stories={stories}
-        networkMembers={storyNetworkMembers}
-        highlights={highlights}
-        onCreateStory={handleCreateStory}
-        onMarkViewed={handleMarkViewed}
-        onDeleteStory={handleDeleteStory}
-        onAddToHighlight={handleAddToHighlight}
-        onCreateHighlightWithStory={handleCreateHighlightWithStory}
-      />
-
       {error && (
-        <div className="rounded-2xl border border-rose-500/40 bg-rose-950/30 px-4 py-3 text-xs font-medium text-rose-200">
-          {error}
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/40 bg-rose-950/30 px-4 py-3 text-xs font-medium text-rose-200"
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void loadDashboard()}
+            className="rounded-full border border-rose-400/50 bg-rose-500/20 px-3 py-1 text-[11px] font-semibold text-rose-100 hover:bg-rose-500/30"
+          >
+            Retry
+          </button>
         </div>
-      )}
-
-      {/* Pending Invitations (if any) */}
-      {(dashboard?.pending_invitations.length ?? 0) > 0 && (
-        <section className="space-y-2.5">
-          <h2 className="px-1 text-sm font-bold text-slate-900 dark:text-white">Pending Invitations</h2>
-          <div className="space-y-2.5">
-            {dashboard?.pending_invitations.map((inv) => (
-              <div
-                key={inv.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#B85CFF]/40 bg-white p-4 dark:bg-[#101010]"
-              >
-                <div>
-                  <p className="text-sm font-bold text-slate-900 dark:text-white">
-                    {inv.project?.project_title || `Project ${inv.project_id}`}
-                  </p>
-                  {inv.project && (
-                    <p className="text-xs text-slate-500 dark:text-[#A5A5A5]">
-                      {formatBudgetRange(inv.project.budget_min, inv.project.budget_max, inv.project.currency)}
-                    </p>
-                  )}
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    disabled={respondingId === inv.project_id}
-                    onClick={() => void handleInvitationAction(inv.project_id, 'accepted')}
-                    className="rounded-full bg-[#B85CFF] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#EC45F5] disabled:opacity-50"
-                  >
-                    Accept
-                  </button>
-                  <button
-                    type="button"
-                    disabled={respondingId === inv.project_id}
-                    onClick={() => void handleInvitationAction(inv.project_id, 'declined')}
-                    className="rounded-full border border-[#242424] bg-[#151515] px-3.5 py-1.5 text-xs font-semibold text-slate-300 disabled:opacity-50"
-                  >
-                    Decline
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
       )}
 
       {loading ? (
         <div className="flex items-center justify-center py-12 text-xs text-slate-400">
-          <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#B85CFF]" /> Loading your workspace...
+          <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#B85CFF]" /> Loading your network…
         </div>
-      ) : (
+      ) : error ? null : (
         <>
-          {/* 3. Recent Chats — All Connection Conversations */}
-          <section aria-label="Recent Chats" className="space-y-2.5">
-            <div className="flex items-center justify-between px-1">
+          {/* B. YOUR NETWORK — Instagram-Style Stories Row (Hidden Scrollbar) */}
+          <MyNetworkStories
+            currentUser={{
+              id: user?.id || '',
+              fullName: freelancerName,
+              username,
+              avatarUrl: profile?.avatar_url,
+            }}
+            stories={stories}
+            networkMembers={storyNetworkMembers}
+            highlights={highlights}
+            onCreateStory={handleCreateStory}
+            onMarkViewed={handleMarkViewed}
+            onDeleteStory={handleDeleteStory}
+            onAddToHighlight={handleAddToHighlight}
+            onCreateHighlightWithStory={handleCreateHighlightWithStory}
+          />
+
+          {/* Pending Invitations (if any) */}
+          {(dashboard?.pending_invitations.length ?? 0) > 0 && (
+            <section aria-label="Pending Invitations" className="space-y-2.5">
+              <h2 className="px-1 text-sm font-bold text-slate-900 dark:text-white">
+                Pending Invitations ({dashboard?.pending_invitations.length})
+              </h2>
+              <div className="space-y-2.5">
+                {dashboard?.pending_invitations.map((inv) => (
+                  <div
+                    key={inv.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#B85CFF]/40 bg-white p-4 dark:bg-[#101010]"
+                  >
+                    <div>
+                      <p className="text-sm font-bold text-slate-900 dark:text-white">
+                        {inv.project?.project_title || `Project ${inv.project_id}`}
+                      </p>
+                      {inv.project && (
+                        <p className="text-xs text-slate-500 dark:text-[#A5A5A5]">
+                          {formatBudgetRange(inv.project.budget_min, inv.project.budget_max, inv.project.currency)}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={respondingId === inv.project_id}
+                        onClick={() => void handleInvitationAction(inv.project_id, 'accepted')}
+                        className="rounded-full bg-[#B85CFF] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#EC45F5] disabled:opacity-50"
+                      >
+                        Accept
+                      </button>
+                      <button
+                        type="button"
+                        disabled={respondingId === inv.project_id}
+                        onClick={() => void handleInvitationAction(inv.project_id, 'declined')}
+                        className="rounded-full border border-[#242424] bg-[#151515] px-3.5 py-1.5 text-xs font-semibold text-slate-300 disabled:opacity-50"
+                      >
+                        Decline
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* C. MY CONNECTIONS — All Accepted Clients Enriched with Latest Chat */}
+          <section aria-label="My Connections" className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
               <div>
                 <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Recent Chats ({conversations.length})
+                  My Connections ({connections.length})
                 </h2>
                 <p className="text-[11px] text-slate-500 dark:text-[#A5A5A5]">
-                  Conversations with your connected clients and collaborators.
+                  All accepted client connections. Open profiles or continue conversations.
                 </p>
               </div>
               <Link
@@ -406,89 +473,106 @@ export function FreelancerDashboardPage() {
               </Link>
             </div>
 
-            {conversations.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-6 text-center dark:border-[#242424] dark:bg-[#101010]">
+            {/* Search Connections */}
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search connections by name, @username, or project…"
+                className="w-full rounded-2xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-xs text-slate-900 placeholder-slate-400 focus:border-[#B85CFF] focus:outline-none dark:border-[#242424] dark:bg-[#101010] dark:text-white dark:placeholder-zinc-500"
+              />
+            </div>
+
+            {filteredConnections.length === 0 ? (
+              <div className="rounded-3xl border border-dashed border-slate-200 bg-white p-8 text-center dark:border-[#242424] dark:bg-[#101010]">
                 <MessageSquare className="mx-auto h-6 w-6 text-[#B85CFF]" />
-                <p className="mt-2 text-xs font-semibold text-slate-800 dark:text-white">No conversations yet</p>
-                <p className="mt-1 text-[11px] text-slate-500 dark:text-zinc-400">
-                  Discover clients in Explore or open a project to start messaging.
+                <p className="mt-2 text-sm font-semibold text-slate-800 dark:text-white">
+                  {connections.length === 0 ? 'No connections yet' : 'No matching connections'}
                 </p>
-                <Link
-                  to="/app/explore"
-                  className="tb-hero-gradient mt-3 inline-block rounded-full px-4 py-1.5 text-[11px] font-semibold text-white"
-                >
-                  Explore Clients
-                </Link>
+                <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
+                  {connections.length === 0
+                    ? 'Discover clients in Explore or accept a project invitation to build your network.'
+                    : 'Try another name, username, or project.'}
+                </p>
+                {connections.length === 0 && (
+                  <Link
+                    to="/app/explore"
+                    className="tb-hero-gradient mt-4 inline-block rounded-full px-5 py-2 text-xs font-semibold text-white"
+                  >
+                    Explore Clients
+                  </Link>
+                )}
               </div>
             ) : (
-              <div className="space-y-2">
-                {conversations.map((conv) => {
-                  const other = getOtherParticipant(conv, user?.id || '');
-                  const displayName =
-                    other?.full_name || other?.username || conv.project?.project_title || conv.title || 'Conversation';
-                  const handle = other?.username ? `@${other.username}` : '';
-                  const preview = conv.last_message?.content || 'No messages yet. Say hello!';
-                  const ts = conv.last_message?.created_at || conv.updated_at;
-                  return (
-                    <Link
-                      key={conv.id}
-                      to={`/freelancer/messages/${encodeURIComponent(conv.id)}`}
-                      className="flex items-center gap-3.5 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-xs transition duration-200 hover:border-[#B85CFF]/55 hover:bg-purple-500/[0.03] hover:shadow-sm dark:border-[#242424] dark:bg-[#101010] dark:hover:bg-[#B85CFF]/[0.06]"
-                    >
-                      {other?.avatar_url ? (
-                        <img
-                          src={other.avatar_url}
-                          alt={displayName}
-                          className="h-11 w-11 shrink-0 rounded-full object-cover ring-1 ring-slate-200 dark:ring-[#2A2A2A]"
-                        />
-                      ) : (
-                        <div className="tb-hero-gradient flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white">
-                          {getInitials(displayName)}
-                        </div>
-                      )}
+              <div className="space-y-2.5">
+                {filteredConnections.map((item) => (
+                  <Link
+                    key={`${item.project_id}:${item.client_id}`}
+                    to={`/app/freelancers/${encodeURIComponent(item.username)}`}
+                    className="flex items-center gap-3.5 rounded-2xl border border-slate-200 bg-white px-4 py-3.5 shadow-xs transition duration-200 hover:border-[#B85CFF]/55 hover:bg-purple-500/[0.03] hover:shadow-sm dark:border-[#242424] dark:bg-[#101010] dark:hover:bg-[#B85CFF]/[0.06]"
+                  >
+                    {item.avatar_url ? (
+                      <img
+                        src={item.avatar_url}
+                        alt={item.full_name}
+                        className="h-12 w-12 shrink-0 rounded-full object-cover ring-1 ring-slate-200 dark:ring-[#2A2A2A]"
+                      />
+                    ) : (
+                      <div className="tb-hero-gradient flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white">
+                        {getInitials(item.full_name)}
+                      </div>
+                    )}
 
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <p className="truncate text-sm font-bold text-slate-900 dark:text-white">
-                            {displayName}
-                          </p>
-                          {ts && (
-                            <span className="shrink-0 text-[11px] font-medium text-slate-400 dark:text-zinc-500">
-                              {formatConversationTimestamp(ts)}
-                            </span>
-                          )}
-                        </div>
-                        {(handle || conv.project?.project_title) && (
-                          <p className="truncate text-[11px] text-[#00C8F5]">
-                            {[handle, conv.project?.project_title].filter(Boolean).join(' • ')}
-                          </p>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="truncate text-sm font-bold text-slate-900 dark:text-white">
+                          {item.full_name}
+                        </p>
+                        {item.last_message_at && (
+                          <span className="shrink-0 text-[11px] font-medium text-slate-400 dark:text-zinc-500">
+                            {formatConversationTimestamp(item.last_message_at)}
+                          </span>
                         )}
-                        <div className="mt-0.5 flex items-center justify-between gap-2">
-                          <p className="truncate text-xs text-slate-500 dark:text-zinc-400">{preview}</p>
-                          {conv.unread_count > 0 && (
-                            <span className="flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full bg-[#EC45F5] px-1 text-[10px] font-bold text-white">
-                              {conv.unread_count}
+                      </div>
+
+                      <p className="truncate text-xs text-[#00C8F5]">
+                        @{item.username} • {item.project_title}
+                      </p>
+
+                      <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-zinc-400">
+                        <span className="truncate">
+                          {item.last_message_preview
+                            ? `"${item.last_message_preview}"`
+                            : `No messages yet • Project: ${item.project_title}`}
+                        </span>
+                        <div className="flex shrink-0 items-center gap-2">
+                          {item.unread_count > 0 && (
+                            <span className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#EC45F5] px-1 text-[10px] font-bold text-white">
+                              {item.unread_count}
                             </span>
                           )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              handleOpenClientChat(item);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-full border border-[#B85CFF]/50 bg-[#B85CFF]/15 px-3 py-1 text-[10px] font-semibold text-[#B85CFF] transition hover:bg-[#B85CFF]/25"
+                          >
+                            <MessageSquare className="h-3 w-3" />
+                            Message
+                          </button>
                         </div>
                       </div>
-                    </Link>
-                  );
-                })}
+                    </div>
+                  </Link>
+                ))}
               </div>
             )}
           </section>
-
-          {/* 4. Social Feed (WITHOUT duplicate Your Network section) */}
-          <SocialFeedSection
-            portalRole="freelancer"
-            currentName={freelancerName}
-            currentUsername={username}
-            projects={dashboard?.assigned_projects ?? []}
-            portfolioItems={portfolio}
-            skills={skills}
-            showNetwork={false}
-          />
         </>
       )}
     </PortalLayout>

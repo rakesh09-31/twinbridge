@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { env } from '../config/env';
+import { setDefaultAuthTokenDeps } from './authToken';
 
 function validateSupabaseEnv(): string | null {
   if (!env.supabaseUrl || !env.supabasePublishableKey) {
@@ -31,6 +32,31 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
       },
     })
   : null;
+
+if (supabase) {
+  const client = supabase;
+  setDefaultAuthTokenDeps({
+    getSession: async () => {
+      const { data, error } = await client.auth.getSession();
+      if (error || !data?.session) return null;
+      return {
+        access_token: data.session.access_token,
+        expires_at: data.session.expires_at ?? null,
+      };
+    },
+    refreshSession: async () => {
+      const { data, error } = await client.auth.refreshSession();
+      if (error || !data?.session) return null;
+      return {
+        access_token: data.session.access_token,
+        expires_at: data.session.expires_at ?? null,
+      };
+    },
+    signOut: async () => {
+      await client.auth.signOut().catch(() => {});
+    },
+  });
+}
 
 export interface FrontendSupabaseCheck {
   initialized: boolean;

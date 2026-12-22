@@ -257,7 +257,11 @@ async def list_conversations(
             "order": "updated_at.desc",
         },
     )
-    conv_list = convs if isinstance(convs, list) else []
+    conv_list = [
+        c
+        for c in (convs if isinstance(convs, list) else [])
+        if isinstance(c, dict) and not str(c.get("title") or "").startswith("DM:")
+    ]
     if not conv_list:
         return []
 
@@ -351,7 +355,11 @@ async def get_unread_counts(
             "select": "id,project_id",
         },
     )
-    conv_list = convs if isinstance(convs, list) else []
+    conv_list = [
+        c
+        for c in (convs if isinstance(convs, list) else [])
+        if isinstance(c, dict) and not str(c.get("title") or "").startswith("DM:")
+    ]
     unread_map, _ = await _compute_unread_map(conv_list, current_user.id, token, settings)
     return {
         "total_unread": sum(unread_map.values()),

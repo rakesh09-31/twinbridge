@@ -35,8 +35,8 @@ class Settings(BaseSettings):
     email_from_address: str = ""
     resend_webhook_secret: str = ""
 
-    # Hybrid AI Provider Configuration (ollama for local dev, gemini for cloud production)
-    ai_provider: str = "ollama"
+    # Hybrid AI Provider Configuration (Gemini default when GEMINI_API_KEY is configured; Ollama for local-only dev)
+    ai_provider: str = ""
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_fallback_model: str = ""
@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     # Phase 11: Reports & Notification Engine
     report_storage_bucket: str = "project-reports"
     notification_max_retries: int = 2
+
+    # Prototype/Development Demo Auto-Seeding (strictly disabled in production)
+    enable_demo_auto_seed: bool = False
 
     model_config = SettingsConfigDict(
         env_file=(str(_BACKEND_ENV_FILE), ".env"),
@@ -132,8 +135,11 @@ class Settings(BaseSettings):
 
     @property
     def effective_ai_provider(self) -> str:
-        """Return the normalized active AI provider name ('ollama' or 'gemini')."""
-        return self.ai_provider.strip().lower() or "ollama"
+        """Return the normalized active AI provider name ('gemini' or 'ollama')."""
+        explicit = self.ai_provider.strip().lower()
+        if explicit:
+            return explicit
+        return "gemini" if self.gemini_api_key.strip() else "ollama"
 
     @property
     def is_gemini_configured(self) -> bool:

@@ -54,6 +54,12 @@ def test_auth_me_returns_503_when_supabase_unconfigured() -> None:
         app.dependency_overrides.clear()
 
 
+def test_auth_rejects_undefined_and_null_bearer_tokens() -> None:
+    for bad in ("undefined", "null", ""):
+        response = client.get("/api/auth/me", headers={"Authorization": f"Bearer {bad}"})
+        assert response.status_code == 401
+
+
 def test_verify_supabase_token_valid_client_profile() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.headers.get("apikey") == "sb_publishable_test"

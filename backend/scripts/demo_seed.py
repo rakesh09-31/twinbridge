@@ -337,8 +337,20 @@ async def run_demo_seed() -> dict[str, Any]:
                 if conv_res.status_code in (200, 201):
                     conv_id = conv_res.json().get("id") or conv_res.json().get("conversation", {}).get("id")
                     if conv_id:
+                        existing_msgs_res = await client.get(
+                            f"/api/conversations/{conv_id}/messages",
+                            headers={"Authorization": f"Bearer {c_tok}"},
+                        )
+                        existing_contents: set[str] = set()
+                        if existing_msgs_res.status_code == 200:
+                            em_body = existing_msgs_res.json()
+                            em_rows = em_body.get("messages", em_body) if isinstance(em_body, dict) else em_body
+                            if isinstance(em_rows, list):
+                                existing_contents = {str(m.get("content") or "") for m in em_rows if isinstance(m, dict)}
                         sent_count = 0
                         for sender_role, msg_text in pdef["chat_sample"]:
+                            if msg_text in existing_contents:
+                                continue
                             s_tok = c_tok if sender_role == "client" else f_tok
                             m_res = await client.post(
                                 f"/api/conversations/{conv_id}/messages",

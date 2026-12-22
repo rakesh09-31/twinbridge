@@ -188,7 +188,7 @@ export function SolutionDiscoveryPage() {
     <PortalLayout
       portalRole={portalRole}
       title="Intelligent Solution Discovery"
-      subtitle="Research websites, UI/UX patterns, tech stacks, APIs, and architectures with Qwen3:4B"
+      subtitle="Research websites, UI/UX patterns, tech stacks, APIs, and architectures with Gemini AI"
     >
       <div className="mx-auto max-w-6xl space-y-6">
         {/* Header Status Bar */}
@@ -212,7 +212,7 @@ export function SolutionDiscoveryPage() {
                   : 'bg-zinc-800 text-zinc-400'
               }`}
             >
-              {health?.ollama_available ? `Ollama: ${health.ollama_model}` : 'Ollama Offline'}
+              {health?.ollama_available ? `AI: ${health.ollama_model}` : 'AI Offline'}
             </span>
           </div>
 

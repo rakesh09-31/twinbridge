@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes.ai_twin import router as ai_twin_router
 from app.api.routes.auth import router as auth_router
 from app.api.routes.chat import router as chat_router
+from app.api.routes.direct_chat import router as direct_chat_router
 from app.api.routes.client_workspace import router as client_workspace_router
 from app.api.routes.communications import router as communications_router
 from app.api.routes.domain import router as domain_router
@@ -89,6 +90,7 @@ def create_app() -> FastAPI:
     application.include_router(phase11_reports_router, prefix="/api")
     application.include_router(domain_router, prefix="/api")
     application.include_router(chat_router, prefix="/api")
+    application.include_router(direct_chat_router, prefix="/api")
     application.include_router(communications_router, prefix="/api")
     application.include_router(ai_twin_router, prefix="/api")
     application.include_router(personal_clone_router, prefix="/api")

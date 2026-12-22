@@ -12,6 +12,7 @@ from app.core.auth import (
 )
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import login_rate_limiter
+from app.services.prototype_seed import seed_prototype_network_for_user
 from app.schemas.auth import (
     USERNAME_PATTERN,
     AuthCapabilitiesResponse,
@@ -146,7 +147,14 @@ async def register_account(
     """Enforce mandatory unique lowercase username validation and register via Supabase Auth."""
     client_host = request.client.host if request.client else "unknown"
     login_rate_limiter.check(f"register:{client_host}")
-    return await register_user_with_supabase(payload, settings)
+    result = await register_user_with_supabase(payload, settings)
+    if result.id and settings.enable_demo_auto_seed:
+        await seed_prototype_network_for_user(
+            user_id=result.id,
+            role=result.role,
+            settings=settings,
+        )
+    return result
 
 
 @router.post("/login", response_model=LoginResponse, summary="Rate-Limited Username or Email Login")

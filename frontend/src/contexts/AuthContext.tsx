@@ -190,6 +190,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     let isMounted = true;
+    let initialResolved = false;
+
+    const applySession = async (nextSession: Session | null, shouldReloadProfile: boolean) => {
+      if (!isMounted) return;
+      setSession(nextSession);
+      setUser(nextSession?.user ?? null);
+
+      if (!nextSession?.user) {
+        setProfile(null);
+        setProfileLoading(false);
+        return;
+      }
+
+      if (!shouldReloadProfile) {
+        return;
+      }
+
+      setProfileLoading(true);
+      try {
+        const loaded = await loadProfile(nextSession.user.id, nextSession.access_token);
+        if (isMounted) {
+          setProfile(loaded);
+        }
+      } finally {
+        if (isMounted) {
+          setProfileLoading(false);
+        }
+      }
+    };
 
     const initialize = async () => {
       try {
@@ -197,23 +226,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (error) {
           console.error('Session restoration error:', error.message);
         }
-        const restoredSession = data.session ?? null;
         if (!isMounted) return;
-
-        setSession(restoredSession);
-        setUser(restoredSession?.user ?? null);
-
-        if (restoredSession?.user) {
-          setProfileLoading(true);
-          const loaded = await loadProfile(restoredSession.user.id, restoredSession.access_token);
-          if (isMounted) {
-            setProfile(loaded);
-            setProfileLoading(false);
-          }
-        } else {
-          setProfile(null);
-          setProfileLoading(false);
-        }
+        initialResolved = true;
+        await applySession(data.session ?? null, true);
       } finally {
         if (isMounted) {
           setLoading(false);
@@ -226,36 +241,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data: authListener } = client.auth.onAuthStateChange((event, nextSession) => {
       if (!isMounted) return;
 
+      if (event === 'INITIAL_SESSION') {
+        // Avoid duplicate startup profile fetch when initialize() already handled it.
+        if (!initialResolved) {
+          initialResolved = true;
+          void applySession(nextSession ?? null, true).finally(() => {
+            if (isMounted) setLoading(false);
+          });
+        }
+        return;
+      }
+
       if (event === 'PASSWORD_RECOVERY') {
         setIsPasswordRecovery(true);
-      } else if (event === 'SIGNED_OUT') {
+        void applySession(nextSession ?? null, false);
+        return;
+      }
+
+      if (event === 'SIGNED_OUT') {
         setIsPasswordRecovery(false);
         setSessionExpired(!manualSignOutRef.current);
         manualSignOutRef.current = false;
-      } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+        void applySession(null, false);
+        return;
+      }
+
+      if (event === 'TOKEN_REFRESHED') {
         setSessionExpired(false);
+        // Token rotation updates session/token without flickering profile loading state.
+        void applySession(nextSession ?? null, false);
+        return;
       }
 
-      setSession(nextSession ?? null);
-      setUser(nextSession?.user ?? null);
-
-      if (nextSession?.user) {
-        setProfileLoading(true);
-        void loadProfile(nextSession.user.id, nextSession.access_token)
-          .then((loaded) => {
-            if (isMounted) {
-              setProfile(loaded);
-            }
-          })
-          .finally(() => {
-            if (isMounted) {
-              setProfileLoading(false);
-            }
-          });
-      } else {
-        setProfile(null);
-        setProfileLoading(false);
+      if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+        setSessionExpired(false);
+        void applySession(nextSession ?? null, true);
+        return;
       }
+
+      void applySession(nextSession ?? null, false);
     });
 
     return () => {

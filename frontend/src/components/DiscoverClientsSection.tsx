@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Building2, Loader2, MapPin, Search, UserPlus } from 'lucide-react';
+import { Building2, Loader2, MapPin, MessageSquare, Search, UserPlus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { discoverClients, followMember, unfollowMember } from '../services/api';
+import { useNavigate } from 'react-router-dom';
+import { createOrGetDirectConversation, discoverClients, followMember, unfollowMember } from '../services/api';
 import type { DiscoverClientProfile } from '../types/portal';
 import { formatBudgetRange, formatDateShort } from '../utils/format';
 
@@ -27,7 +28,9 @@ export function DiscoverClientsSection({
   externalCategory = 'all',
 }: DiscoverClientsSectionProps) {
   const { session } = useAuth();
+  const navigate = useNavigate();
   const [clients, setClients] = useState<DiscoverClientProfile[]>([]);
+  const [messagingId, setMessagingId] = useState<string | null>(null);
   const [total, setTotal] = useState(0);
   const [pageSize] = useState(24);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -60,7 +63,21 @@ export function DiscoverClientsSection({
         offset,
       });
       setTotal(res.total || 0);
-      setClients((prev) => (append ? [...prev, ...(res.clients || [])] : res.clients || []));
+      setClients((prev) => {
+        const incoming = res.clients || [];
+        if (!append) {
+          const seen = new Set<string>();
+          return incoming.filter((c) => {
+            if (!c.id || seen.has(c.id)) return false;
+            seen.add(c.id);
+            return true;
+          });
+        }
+        const merged = new Map<string, DiscoverClientProfile>();
+        for (const item of prev) merged.set(item.id, item);
+        for (const item of incoming) merged.set(item.id, item);
+        return Array.from(merged.values());
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load discoverable clients.');
     } finally {
@@ -139,8 +156,18 @@ export function DiscoverClientsSection({
       </div>
 
       {error && (
-        <div className="rounded-2xl border border-rose-500/40 bg-rose-950/30 px-4 py-2.5 text-xs text-rose-200">
-          {error}
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-rose-500/40 bg-rose-950/30 px-4 py-2.5 text-xs text-rose-200"
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void loadClients(0, false)}
+            className="rounded-full border border-rose-400/50 bg-rose-500/20 px-3 py-1 text-[11px] font-semibold text-rose-100 hover:bg-rose-500/30"
+          >
+            Retry
+          </button>
         </div>
       )}
 
@@ -148,7 +175,7 @@ export function DiscoverClientsSection({
         <div className="flex items-center justify-center py-10 text-xs text-slate-400">
           <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#B85CFF]" /> Loading clients...
         </div>
-      ) : clients.length === 0 ? (
+      ) : error && clients.length === 0 ? null : clients.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center text-xs text-slate-500 dark:border-[#242424] dark:bg-[#101010] dark:text-zinc-400">
           No matching clients found. Try adjusting your search or category filter.
         </div>
@@ -292,14 +319,37 @@ export function DiscoverClientsSection({
                     {isFollowing ? 'Following' : 'Follow / Connect'}
                   </button>
 
-                  {client.username && (
-                    <Link
-                      to={`/app/freelancers/${encodeURIComponent(client.username)}`}
-                      className="rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-[11px] font-semibold text-slate-800 transition hover:border-[#B85CFF]/60 dark:border-[#242424] dark:bg-[#151515] dark:text-zinc-200"
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={messagingId === client.id}
+                      onClick={async () => {
+                        if (!session?.access_token) return;
+                        setMessagingId(client.id);
+                        setError(null);
+                        try {
+                          const res = await createOrGetDirectConversation(session.access_token, client.id);
+                          navigate(`/freelancer/messages?direct=${encodeURIComponent(res.conversation.id)}`);
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : 'Unable to open direct chat.');
+                        } finally {
+                          setMessagingId(null);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full border border-[#00C8F5]/45 bg-[#00C8F5]/10 px-3 py-1.5 text-[11px] font-semibold text-[#0086A8] transition hover:bg-[#00C8F5]/20 disabled:opacity-50 dark:text-[#00C8F5]"
                     >
-                      View Profile
-                    </Link>
-                  )}
+                      <MessageSquare className="h-3 w-3" />
+                      {messagingId === client.id ? 'Opening…' : 'Message'}
+                    </button>
+                    {client.username && (
+                      <Link
+                        to={`/app/freelancers/${encodeURIComponent(client.username)}`}
+                        className="rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-[11px] font-semibold text-slate-800 transition hover:border-[#B85CFF]/60 dark:border-[#242424] dark:bg-[#151515] dark:text-zinc-200"
+                      >
+                        View Profile
+                      </Link>
+                    )}
+                  </div>
                 </div>
               </article>
             );

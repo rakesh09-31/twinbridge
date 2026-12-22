@@ -836,6 +836,191 @@ async def create_project_requirement(
 # ============================================================================
 # Freelancer Portal: Dashboard, Project Discovery, Skills & Portfolio
 # ============================================================================
+@router.get("/freelancer/connected-clients", summary="List Connected Clients for Freelancer Home")
+async def list_connected_clients(
+    current_user: AuthenticatedUser = Depends(require_role("freelancer")),
+    token: str = Depends(get_bearer_token),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Return every client connected to the authenticated freelancer via accepted project memberships.
+
+    Conversations are used strictly to enrich connection cards with latest message metadata;
+    connected clients without an existing conversation are always included.
+    """
+    members_raw = await supabase_user_request(
+        "GET",
+        "project_members",
+        token,
+        settings,
+        params={
+            "user_id": f"eq.{current_user.id}",
+            "invitation_status": "eq.accepted",
+            "select": "project_id,user_id,member_role,invitation_status",
+        },
+    )
+    members = members_raw if isinstance(members_raw, list) else []
+    project_ids = list({str(m["project_id"]) for m in members if m.get("project_id")})
+    if not project_ids:
+        return {"connections": []}
+
+    in_clause = f"in.({','.join(project_ids)})"
+    projects_raw = await supabase_user_request(
+        "GET",
+        "projects",
+        token,
+        settings,
+        params={"id": in_clause, "category": "neq.direct_message", "order": "updated_at.desc"},
+    )
+    projects = projects_raw if isinstance(projects_raw, list) else []
+    proj_by_id = {
+        str(p["id"]): p
+        for p in projects
+        if isinstance(p, dict) and p.get("id") and p.get("client_id") and str(p["client_id"]) != current_user.id
+    }
+    if not proj_by_id:
+        return {"connections": []}
+
+    client_ids = list({str(p["client_id"]) for p in proj_by_id.values()})
+    c_in = f"in.({','.join(client_ids)})"
+
+    profiles: list[dict[str, Any]] = []
+    if settings.effective_secret_key and settings.is_supabase_configured:
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.get(
+                    f"{settings.supabase_url.rstrip('/')}/rest/v1/profiles",
+                    headers=get_supabase_service_headers(settings),
+                    params={
+                        "id": c_in,
+                        "select": "id,full_name,username,avatar_url,location,role",
+                    },
+                )
+                if resp.status_code == 200 and isinstance(resp.json(), list):
+                    profiles = resp.json()
+        except Exception:
+            profiles = []
+
+    if not profiles:
+        try:
+            prof_raw = await supabase_user_request(
+                "GET",
+                "profiles",
+                token,
+                settings,
+                params={
+                    "id": c_in,
+                    "select": "id,full_name,username,avatar_url,location,role",
+                },
+            )
+            if isinstance(prof_raw, list):
+                profiles = prof_raw
+        except Exception:
+            profiles = []
+    prof_by_id = {str(p["id"]): p for p in profiles if isinstance(p, dict) and p.get("id")}
+
+    valid_pids = list(proj_by_id.keys())
+    valid_in = f"in.({','.join(valid_pids)})"
+    convs: list[dict[str, Any]] = []
+    try:
+        convs_raw = await supabase_user_request(
+            "GET",
+            "conversations",
+            token,
+            settings,
+            params={"project_id": valid_in, "order": "updated_at.desc"},
+        )
+        if isinstance(convs_raw, list):
+            convs = convs_raw
+    except Exception:
+        convs = []
+
+    human_convs = [
+        c
+        for c in convs
+        if not c.get("conversation_type") or c.get("conversation_type") == "human_to_human"
+    ]
+    conv_by_proj: dict[str, dict[str, Any]] = {}
+    for c in human_convs or convs:
+        pid = str(c.get("project_id") or "")
+        if pid and pid not in conv_by_proj:
+            conv_by_proj[pid] = c
+
+    conv_ids = [str(c["id"]) for c in conv_by_proj.values() if c.get("id")]
+    last_msg_by_conv: dict[str, dict[str, Any]] = {}
+    unread_by_conv: dict[str, int] = {}
+    if conv_ids:
+        try:
+            msgs_raw = await supabase_user_request(
+                "GET",
+                "messages",
+                token,
+                settings,
+                params={
+                    "conversation_id": f"in.({','.join(conv_ids)})",
+                    "order": "created_at.desc",
+                    "limit": "120",
+                },
+            )
+            recent_msgs = msgs_raw if isinstance(msgs_raw, list) else []
+        except Exception:
+            recent_msgs = []
+        for m in recent_msgs:
+            if not isinstance(m, dict):
+                continue
+            cid = str(m.get("conversation_id") or "")
+            if not cid:
+                continue
+            if cid not in last_msg_by_conv:
+                last_msg_by_conv[cid] = m
+            if str(m.get("sender_id") or "") != current_user.id and m.get("is_read") is False:
+                unread_by_conv[cid] = unread_by_conv.get(cid, 0) + 1
+
+    seen_pairs: set[tuple[str, str]] = set()
+    connections: list[dict[str, Any]] = []
+    for pid, proj in proj_by_id.items():
+        cid_user = str(proj["client_id"])
+        if (pid, cid_user) in seen_pairs:
+            continue
+        seen_pairs.add((pid, cid_user))
+        prof = prof_by_id.get(cid_user)
+        if not prof:
+            continue
+        conv = conv_by_proj.get(pid)
+        conv_id = str(conv["id"]) if conv and conv.get("id") else None
+        last_msg = last_msg_by_conv.get(conv_id or "")
+        last_activity = (
+            (last_msg or {}).get("created_at")
+            or (conv or {}).get("updated_at")
+            or proj.get("updated_at")
+            or ""
+        )
+        connections.append(
+            {
+                "client_id": cid_user,
+                "full_name": prof.get("full_name") or prof.get("username") or "Client",
+                "username": prof.get("username") or cid_user[:8],
+                "avatar_url": prof.get("avatar_url"),
+                "location": prof.get("location") or "",
+                "project_id": pid,
+                "project_title": proj.get("title") or proj.get("project_title") or "Untitled Project",
+                "project_status": proj.get("status") or "open",
+                "connection_status": "connected",
+                "conversation_id": conv_id,
+                "has_messages": bool(last_msg),
+                "last_message_preview": str((last_msg or {}).get("content") or "")[:120],
+                "last_message_at": last_activity,
+                "unread_count": unread_by_conv.get(conv_id, 0) if conv_id else 0,
+            }
+        )
+
+    connections.sort(key=lambda item: (item.get("username") or "", item.get("project_id") or ""))
+    connections.sort(
+        key=lambda item: (1 if item.get("has_messages") else 0, item.get("last_message_at") or ""),
+        reverse=True,
+    )
+    return {"connections": connections}
+
+
 @router.get("/freelancer/dashboard", summary="Freelancer Portal Dashboard Summary")
 async def get_freelancer_dashboard(
     current_user: AuthenticatedUser = Depends(require_role("freelancer")),
@@ -856,7 +1041,7 @@ async def get_freelancer_dashboard(
         "projects",
         token,
         settings,
-        params={"select": "*", "order": "created_at.desc"},
+        params={"category": "neq.direct_message", "select": "*", "order": "created_at.desc"},
     )
     project_by_id = {
         str(p["id"]): p for p in (projects if isinstance(projects, list) else []) if isinstance(p, dict) and p.get("id")
@@ -923,7 +1108,7 @@ async def explore_freelancer_projects(
         "projects",
         token,
         settings,
-        params={"select": "*", "order": "created_at.desc"},
+        params={"category": "neq.direct_message", "select": "*", "order": "created_at.desc"},
     )
     memberships = await supabase_user_request(
         "GET",

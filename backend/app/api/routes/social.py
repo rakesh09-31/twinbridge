@@ -159,6 +159,87 @@ async def unfollow_user(
     return {"following": False, "target_user_id": target_id, "followers_count": len(followers)}
 
 
+async def _get_accepted_connection_ids(target_user_id: str, settings: Settings) -> list[str]:
+    """Return deduplicated user IDs mutually connected to target_user_id via accepted project memberships.
+
+    Excludes internal DM containers (category='direct_message'), pending/declined memberships, and self.
+    Works directly against the live canonical project_members/projects schema.
+    """
+    if not settings.is_supabase_configured or not settings.effective_secret_key:
+        return []
+
+    base = settings.supabase_url.rstrip("/")
+    headers = get_supabase_service_headers(settings)
+    connected: set[str] = set()
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            # Case 1: target_user_id is a Client owning real projects -> include accepted freelancers
+            owned_resp = await client.get(
+                f"{base}/rest/v1/projects",
+                headers=headers,
+                params={
+                    "client_id": f"eq.{target_user_id}",
+                    "category": "neq.direct_message",
+                    "select": "id",
+                },
+            )
+            owned_pids = [
+                str(p["id"])
+                for p in (owned_resp.json() if owned_resp.status_code == 200 and isinstance(owned_resp.json(), list) else [])
+                if p.get("id")
+            ]
+            if owned_pids:
+                pm_resp = await client.get(
+                    f"{base}/rest/v1/project_members",
+                    headers=headers,
+                    params={
+                        "project_id": f"in.({','.join(owned_pids)})",
+                        "invitation_status": "eq.accepted",
+                        "select": "user_id",
+                    },
+                )
+                if pm_resp.status_code == 200 and isinstance(pm_resp.json(), list):
+                    for r in pm_resp.json():
+                        uid = str(r.get("user_id") or "")
+                        if uid and uid != target_user_id:
+                            connected.add(uid)
+
+            # Case 2: target_user_id is an accepted Freelancer on client projects -> include project owners
+            my_pm_resp = await client.get(
+                f"{base}/rest/v1/project_members",
+                headers=headers,
+                params={
+                    "user_id": f"eq.{target_user_id}",
+                    "invitation_status": "eq.accepted",
+                    "select": "project_id",
+                },
+            )
+            joined_pids = [
+                str(r["project_id"])
+                for r in (my_pm_resp.json() if my_pm_resp.status_code == 200 and isinstance(my_pm_resp.json(), list) else [])
+                if r.get("project_id")
+            ]
+            if joined_pids:
+                proj_resp = await client.get(
+                    f"{base}/rest/v1/projects",
+                    headers=headers,
+                    params={
+                        "id": f"in.({','.join(joined_pids)})",
+                        "category": "neq.direct_message",
+                        "select": "client_id",
+                    },
+                )
+                if proj_resp.status_code == 200 and isinstance(proj_resp.json(), list):
+                    for p in proj_resp.json():
+                        cid = str(p.get("client_id") or "")
+                        if cid and cid != target_user_id:
+                            connected.add(cid)
+    except Exception:
+        pass
+
+    return sorted(connected)
+
+
 @router.get("/profiles/{user_id}/stats", summary="Get Social Profile Counts & Follow State")
 async def get_social_profile_stats(
     user_id: str,
@@ -173,6 +254,12 @@ async def get_social_profile_stats(
     following = await _safe_list(
         "user_follows", token, settings, {"follower_id": f"eq.{clean_id}", "select": "following_id"}
     )
+    mutual_ids = await _get_accepted_connection_ids(clean_id, settings)
+    follower_ids = {str(f.get("follower_id")) for f in followers if f.get("follower_id")} | set(mutual_ids)
+    following_ids = {str(f.get("following_id")) for f in following if f.get("following_id")} | set(mutual_ids)
+    follower_ids.discard(clean_id)
+    following_ids.discard(clean_id)
+
     posts = await _safe_list(
         "freelancer_posts", token, settings, {"author_id": f"eq.{clean_id}", "select": "id"}
     )
@@ -182,11 +269,11 @@ async def get_social_profile_stats(
     experience = await _safe_list(
         "freelancer_work_experience", token, settings, {"freelancer_id": f"eq.{clean_id}", "select": "id"}
     )
-    is_following = any(str(f.get("follower_id")) == current_user.id for f in followers)
+    is_following = current_user.id in follower_ids
     return {
         "user_id": clean_id,
-        "followers_count": len(followers),
-        "following_count": len(following),
+        "followers_count": len(follower_ids),
+        "following_count": len(following_ids),
         "posts_count": len(posts),
         "videos_count": len(videos),
         "experience_count": len(experience),
@@ -209,7 +296,14 @@ async def list_profile_followers(
         settings,
         {"following_id": f"eq.{clean_id}", "select": "follower_id,created_at", "order": "created_at.desc"},
     )
-    ids = [str(r["follower_id"]) for r in rows if r.get("follower_id")]
+    follow_ids = [str(r["follower_id"]) for r in rows if r.get("follower_id")]
+    mutual_ids = await _get_accepted_connection_ids(clean_id, settings)
+    ids: list[str] = []
+    seen: set[str] = {clean_id}
+    for uid in follow_ids + mutual_ids:
+        if uid and uid not in seen:
+            seen.add(uid)
+            ids.append(uid)
     profs = await _fetch_public_profiles(ids, settings)
     items = [
         {
@@ -240,7 +334,14 @@ async def list_profile_following(
         settings,
         {"follower_id": f"eq.{clean_id}", "select": "following_id,created_at", "order": "created_at.desc"},
     )
-    ids = [str(r["following_id"]) for r in rows if r.get("following_id")]
+    follow_ids = [str(r["following_id"]) for r in rows if r.get("following_id")]
+    mutual_ids = await _get_accepted_connection_ids(clean_id, settings)
+    ids: list[str] = []
+    seen: set[str] = {clean_id}
+    for uid in follow_ids + mutual_ids:
+        if uid and uid not in seen:
+            seen.add(uid)
+            ids.append(uid)
     profs = await _fetch_public_profiles(ids, settings)
     items = [
         {

@@ -1,4 +1,5 @@
 import { env } from '../config/env';
+import { fetchWithAuthRetry } from '../lib/authToken';
 import type {
   AuthCapabilitiesResponse,
   AuthStatusResponse,
@@ -149,17 +150,25 @@ async function authorizedJson<T>(
   const endpoint = `${baseUrl}${path}`;
   let response: Response;
   try {
-    response = await fetch(endpoint, {
-      method: options.method || 'GET',
-      redirect: 'manual',
-      headers: {
-        Accept: 'application/json',
-        Authorization: `Bearer ${cleanToken}`,
-        ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      },
-      ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
-    });
+    const result = await fetchWithAuthRetry(
+      (token) =>
+        fetch(endpoint, {
+          method: options.method || 'GET',
+          redirect: 'manual',
+          headers: {
+            Accept: 'application/json',
+            Authorization: `Bearer ${token}`,
+            ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          },
+          ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+        }),
+      cleanToken,
+    );
+    response = result.response;
   } catch (err) {
+    if (err instanceof Error && err.message === 'SESSION_EXPIRED') {
+      throw new ApiError('Your session has expired. Please log in again.', 401);
+    }
     throw describeFetchFailure(path, 'Unable to connect to the TwinBridge API', err);
   }
 
@@ -1913,6 +1922,142 @@ export async function fetchConnectedFreelancers(accessToken: string) {
   return authorizedJson<{
     connections: import('../types/clientWorkspace').ConnectedFreelancerItem[];
   }>('/api/client/connected-freelancers', accessToken);
+}
+
+export interface ConnectedClientItem {
+  client_id: string;
+  full_name: string;
+  username: string;
+  avatar_url?: string | null;
+  location?: string;
+  project_id: string;
+  project_title: string;
+  project_status: string;
+  connection_status: string;
+  conversation_id?: string | null;
+  has_messages: boolean;
+  last_message_preview: string;
+  last_message_at: string;
+  unread_count: number;
+}
+
+export async function fetchConnectedClients(accessToken: string) {
+  return authorizedJson<{
+    connections: ConnectedClientItem[];
+  }>('/api/freelancer/connected-clients', accessToken);
+}
+
+// ============================================================================
+// Independent 1:1 Direct Human-to-Human Chats (no project/connection needed)
+// ============================================================================
+export interface DirectChatUser {
+  id: string;
+  username: string;
+  full_name: string;
+  avatar_url?: string | null;
+  role: 'client' | 'freelancer';
+  primary_skill?: string | null;
+  location?: string | null;
+}
+
+export interface DirectMessageItem {
+  id: string;
+  conversation_id: string;
+  sender_id: string;
+  content: string;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface DirectConversationSummary {
+  id: string;
+  conversation_type: 'direct';
+  other_user: DirectChatUser;
+  last_message?: DirectMessageItem | null;
+  last_message_at?: string | null;
+  unread_count: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export function fetchDirectChatUsers(accessToken: string, search = '', limit = 30) {
+  const qs = new URLSearchParams({ limit: String(limit) });
+  if (search.trim()) qs.set('search', search.trim());
+  return authorizedJson<{ users: DirectChatUser[] }>(
+    `/api/direct-chats/users?${qs.toString()}`,
+    accessToken,
+  );
+}
+
+export function fetchDirectConversations(accessToken: string) {
+  return authorizedJson<{ conversations: DirectConversationSummary[] }>(
+    '/api/direct-chats',
+    accessToken,
+  );
+}
+
+export function createOrGetDirectConversation(accessToken: string, targetUserId: string) {
+  return authorizedJson<{ conversation: DirectConversationSummary; created: boolean }>(
+    '/api/direct-chats',
+    accessToken,
+    { method: 'POST', body: { target_user_id: targetUserId } },
+  );
+}
+
+export function fetchDirectMessages(accessToken: string, conversationId: string, limit = 100) {
+  return authorizedJson<{
+    conversation_id: string;
+    other_user?: DirectChatUser | null;
+    messages: DirectMessageItem[];
+  }>(`/api/direct-chats/${encodeURIComponent(conversationId)}/messages?limit=${limit}`, accessToken);
+}
+
+export function sendDirectMessage(accessToken: string, conversationId: string, content: string) {
+  return authorizedJson<{ message: DirectMessageItem }>(
+    `/api/direct-chats/${encodeURIComponent(conversationId)}/messages`,
+    accessToken,
+    { method: 'POST', body: { content } },
+  );
+}
+
+export function markDirectConversationRead(accessToken: string, conversationId: string) {
+  return authorizedJson<{ updated: boolean }>(
+    `/api/direct-chats/${encodeURIComponent(conversationId)}/read`,
+    accessToken,
+    { method: 'PATCH' },
+  );
+}
+
+export interface ClientAiChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  created_at?: string;
+}
+
+export function fetchClientAiHistoryForFreelancer(accessToken: string, clientId: string) {
+  return authorizedJson<{
+    conversation_id: string;
+    client: { id: string; username: string; full_name: string; avatar_url?: string | null };
+    shared_projects_count: number;
+    messages: ClientAiChatMessage[];
+  }>(`/api/direct-chats/client-ai/${encodeURIComponent(clientId)}/history`, accessToken);
+}
+
+export function sendClientAiChatForFreelancer(
+  accessToken: string,
+  clientId: string,
+  message: string,
+) {
+  return authorizedJson<{
+    conversation_id: string;
+    reply: string;
+    model: string;
+    message: ClientAiChatMessage;
+  }>(`/api/direct-chats/client-ai/${encodeURIComponent(clientId)}/chat`, accessToken, {
+    method: 'POST',
+    body: { message },
+  });
 }
 
 export async function chatWithFreelancerAiAsClient(

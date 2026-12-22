@@ -458,7 +458,7 @@ async def list_connected_freelancers(
         "projects",
         token,
         settings,
-        params={"client_id": f"eq.{current_user.id}", "order": "updated_at.desc"},
+        params={"client_id": f"eq.{current_user.id}", "category": "neq.direct_message", "order": "updated_at.desc"},
     )
     projects = projects_raw if isinstance(projects_raw, list) else []
     if not projects:
