@@ -15,6 +15,7 @@ import { NotificationPreferencesPage } from './pages/NotificationPreferencesPage
 import { ProjectReportPage } from './pages/ProjectReportPage';
 import { SolutionDiscoveryPage } from './pages/SolutionDiscoveryPage';
 import { ClientCreateProjectPage } from './pages/ClientCreateProjectPage';
+import { ClientDirectChatPage } from './pages/ClientDirectChatPage';
 import { ClientDashboardPage } from './pages/ClientDashboardPage';
 import { ClientProfilePage } from './pages/ClientProfilePage';
 import { ClientProjectDetailPage } from './pages/ClientProjectDetailPage';
@@ -240,6 +241,14 @@ export function App() {
               element={
                 <ProtectedRoute allowedRoles={['client']}>
                   <ClientChatWorkspacePage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/client/direct/:freelancerId"
+              element={
+                <ProtectedRoute allowedRoles={['client']}>
+                  <ClientDirectChatPage />
                 </ProtectedRoute>
               }
             />
